@@ -48,6 +48,8 @@ bot必须要一直开着才可以在群里收发消息，如果想要自己的�
 ::: danger     
 目前snowluma、napcat、llob已相继停更/删库    
 如果你在部署Eridanus时找不到现存的snowluma/napcat安装包，可以使用下面的      
+[Nadir](https://nadir-docs.vercel.app)   
+或
 [qsign签名服务](/getting-started/签名服务.md)    
 并跟随这篇文档完成部署
 :::
