@@ -1,0 +1,66 @@
+---
+title: Config 配置对象与热重载
+description: 使用 YAMLManager 实现树形配置访问与 Watchdog 毫秒级防抖热重载
+---
+
+Eridanus 的配置系统基于 `framework_common/framework_util/yamlLoader.py` 中的 `YAMLManager` 构建。它将 `run/` 下所有插件目录的 `config.yaml` 自动聚合为一个面向对象的属性树，并内置基于 **Watchdog** 的文件监视器与防抖热重载机制。
+
+## 1. 配置对象的层级访问
+
+当主程序调用 `config = YAMLManager("run")` 时，管理器会递归扫描所有子目录，并将目录名与文件名映射为 Python 对象的属性：
+
+```python
+# 访问 run/common_config/basic_config.yaml 中的 master.id
+master_qq = config.common_config.basic_config["master"]["id"]
+
+# 访问 run/my_awesome_plugin/config.yaml 中的自定义参数
+my_api_key = config.my_awesome_plugin.config.get("api_key", "default_val")
+
+# 访问 run/resource_collector/config.yaml 中的 asmr 字段
+asmr_level = config.resource_collector.config["asmr"]["asmr_level"]
+```
+
+层级规则：
+
+- 根属性名称对应 `run/` 下的子文件夹名称；
+- 二级属性对应去掉 `.yaml` 后缀的配置文件名（目录下只有 `config.yaml` 时，直接通过 `.config` 访问）；
+- 读取到的内容为标准的 Python `dict` 或 `list` 结构。
+
+## 2. 防抖热重载机制（Watchdog）
+
+`yamlLoader.py` 内部实现了 `YAMLFileHandler`：
+
+1. **文件变更监听**：后台 `Observer` 监视线程捕获任何 `.yaml` 或 `.yml` 文件的写盘事件。
+2. **定时器防抖（0.3s）**：针对编辑器保存时产生的多次临时写入事件，防抖逻辑确保只在最后一次稳定落盘 0.3 秒后触发重新解析。
+3. **线程安全原子替换**：在互斥锁保护下重新读取 YAML，新字典原子替换内存中的旧对象。
+4. **即时生效**：插件代码下一次读取 `config.xxx` 时即可拿到最新值，无需重启 Python 进程。
+
+## 3. 插件配置实践
+
+在编写新插件 `run/my_plugin/` 时，建议按以下方式组织配置：
+
+### 创建专属 `config.yaml`
+
+```yaml
+enable: true
+reply_prefix: "【我的插件】"
+max_daily_limit: 10
+admin_level_required: 100
+```
+
+### 在插件中读取注入的 `config`
+
+```python
+def main(bot, config):
+    @bot.on(GroupMessageEvent)
+    async def handle_msg(event: GroupMessageEvent):
+        # 实时读取，运行时修改 config.yaml 后这里会同步最新值
+        plugin_cfg = config.my_plugin.config
+
+        if not plugin_cfg.get("enable", False):
+            return
+
+        prefix = plugin_cfg.get("reply_prefix", "")
+        if event.pure_text == "测试":
+            await bot.send(event, f"{prefix} 收到测试指令喵~")
+```

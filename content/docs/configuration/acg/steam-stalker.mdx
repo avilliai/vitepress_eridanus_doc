@@ -1,0 +1,46 @@
+---
+title: Steam 好友动态视奸
+description: 周期性巡逻群友的 Steam 在线与游玩状态，自动在群里播报谁偷偷开了什么游戏
+---
+
+群友刚说自己去睡觉了，转头就在 Steam 上启动了黑神话悟空或者小红车？这种小动作可瞒不过我~
+
+这个插件会定时巡逻你和好友的 Steam 在线状态，谁偷偷开了游戏、玩了多久、什么时候下线的，都会被自动播报到群里
+
+- 核心代码：`run/anime_game_service/SteamSnooping.py`
+- 配置文件：`run/anime_game_service/config.yaml` 的 `steamsnooping` 区块
+
+## 交互指令
+
+指令都不区分大小写，绑账号、加名单、查状态一条龙全都能搞定：
+
+- `steambind <SteamID/好友代码>`：把当前 QQ 绑定到指定的 Steam 账号
+- `steaminfo` 或 `steaminfo <SteamID>`：查绑定的 Steam 账号状态、个人主页和最近游玩记录
+- `steamadd <SteamID>`：把某位好友加进本群的动态视奸监听列表
+- `steamremove <SteamID>`：把指定好友移出监听列表
+- `steamaddall`：一键把绑定 Steam 账号的好友列表全员拉进本群视奸
+- `steamremoveall`：一键清空本群的所有视奸监听目标
+- `steamcheck`：立刻查看本群正在监听的好友实时状态和在玩的游戏
+- `steamhelp` 或 `steam帮助`：看一遍指令速查菜单
+
+## 核心配置（`run/anime_game_service/config.yaml`）
+
+```yaml
+steamsnooping:
+  is_snooping: false    # 是否开启 Steam 视奸轮询后台播报（开启请设为 true）
+  steam_api_key:        # Steam Web API Key，前往 https://steamcommunity.com/dev/apikey 免费申请
+    - "YOUR_STEAM_API_KEY_HERE"
+
+  game_white:           # 游戏播报白名单/免打扰名单（名单内的软件启动时不发群播报）
+    - "Wallpaper Engine" # 壁纸引擎常驻不播报
+    - "MyDockFinder"
+    - "DSX"
+    - "Source SDK"
+```
+
+## 常见调整
+
+- **好友明明启动了游戏，群里却没播报？**
+  - 先检查 `steamsnooping.is_snooping` 有没有改成 `true`，再看看对方 Steam 隐私设置里的“游戏详情”是不是公开的，如果设为完全私密，Steam API 那边也是拿不到状态的
+- **不想让 Wallpaper Engine 这种挂机软件天天刷屏？**
+  - 把软件准确的英文名加进 `game_white` 列表里，就能自动静音啦

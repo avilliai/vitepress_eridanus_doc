@@ -1,0 +1,61 @@
+---
+title: 黑白名单与群管控制
+description: 用户与群聊黑白名单指令、AI 智能加群审核设置以及 Master 系统维护命令
+---
+
+有可爱的群友，当然偶尔也会冒出几个不守规矩的捣蛋鬼
+遇到捣乱的家伙别手软，直接关进小黑屋就好啦
+
+控制逻辑主要由这几部分配合完成：
+- 全局名单过滤：`run/common_config/basic_config.yaml`
+- 名单数据持久化存储：`run/common_config/censor_user` 与 `run/common_config/censor_group`
+- 交互管理指令：`run/groupManager/self_Manager.py`
+
+## 指令
+
+所有名单操作都要求调用者权限达到 `user_handle_logic_operate_level` 或 `group_handle_logic_operate_level`（默认 `1000` 级 Master）：
+
+### 用户名单管理
+- `/bl add <QQ号>`：把指定用户加入黑名单（例如：`/bl add 12345678`）
+- `/bl remove <QQ号>`：把指定用户移出黑名单
+- `/wl add <QQ号>`：把指定用户加入白名单
+- `/wl remove <QQ号>`：把指定用户移出白名单
+
+### 群聊名单管理
+- `/blgroup add <群号>`：把指定群加入黑名单（机器人将无视该群）
+- `/blgroup remove <群号>`：把指定群移出黑名单
+- `/wlgroup add <群号>`：把指定群加入白名单
+- `/wlgroup remove <群号>`：把指定群移出白名单
+
+### AI 智能加群审核条件设置
+- `加群审核设置 <具体规则要求>`
+  - 示例：`加群审核设置 必须说明是通过什么途径找到本群，且字数不能少于10个字`
+  - 只有群主或群管理员能用！设好之后，新用户的加群申请会交给 AI 按这条规则全自动判断通不通过
+- `加群审核设置`（后面不带任何文字）：清除本群现有的加群审核规则
+
+### Master 专属系统维护命令
+- `/gc`：立即强制执行系统内存垃圾回收，释放无用缓存
+- `notice`：主人专用！发完之后我会提示“下一条消息将被转发至所有群”，紧接着发的那条消息就会全群广播推送
+- `退群<群号>`：让我主动退出指定群聊
+
+## 配置文件节选（`run/common_config/basic_config.yaml`）
+
+```yaml
+# 用户过滤模式：blacklist（黑名单模式，除了名单上的都响应）或 whitelist（白名单模式，只响应名单上的）
+user_handle_logic: blacklist
+user_handle_logic_operate_level: 1000 # 添加或移出黑白名单所需的操作者权限等级
+
+# 群聊过滤模式：同上，可选 blacklist 或 whitelist
+group_handle_logic: blacklist
+group_handle_logic_operate_level: 1000 # 群黑白名单所需操作权限等级
+
+邀请bot加群所需权限: 0 # 谁能拉我进群？设为 1000 则只有主人拉群我才进
+申请bot好友所需权限: 0 # 谁能加我为好友？
+```
+
+## 想做什么的时候，该改哪里？
+
+- **只想在一个特定私密小群里测机器人，不想让别人私聊或乱拉？**
+  - 把 `group_handle_logic` 改成 `whitelist`，再用 `/wlgroup add <你的群号>`，这样不在白名单里的群哪怕把我拉进去，我也装作没听见~
+- **防骚扰模式：只允许自己加好友和拉群？**
+  - 把 `邀请bot加群所需权限` 和 `申请bot好友所需权限` 都从 `0` 改成 `1000`，这样路人加好友或拉群都会被直接拒掉，只有 Master 本人操作才好使

@@ -1,0 +1,371 @@
+---
+title: 新版人格对话系统（CoreReply）
+description: 配置 CoreReply 新版 AI 对话、trigger_llm、长期记忆与拟人化机制
+---
+
+<Callout type="info" title="外部文档知识库">
+如果想让我翻看你整理的手册、群规或者世界观设定，去看看隔壁的 [多知识库文档](/docs/configuration/ai-chat/knowledge-base) 吧~ 知识库和聊天长期记忆不一样，启用的库会在允许的会话之间共享，不是某个人的私有记忆哦
+</Callout>
+
+<Callout type="info" title="插件已更名为 core_reply">
+新版 AI 对话插件已经从 `mai_reply` 改名叫 `core_reply` 啦，配置目录、WebUI 面板还有开发时的导入路径都用新名字~
+
+从旧版升级上来也不用慌，YAMLManager 会在加载配置前帮你迁移一次：优先读取更新脚本存放在 `temp/yaml_backup` 里的旧配置，兼容旧更新器还原的配置，再把 `config.yaml`、`rag.yaml` 和 `proactive.yaml` 合进新模板里
+
+合并的时候只会保留新模板里还在、而且 YAML 数据类型相同的字段，沿用你原来的值；嵌套字典会递归合并，列表直接沿用旧列表，新字段保留默认值，已经删掉的旧字段也不会带回来
+
+`run/core_reply/config.yaml` 里的 `legacy_mai_reply_migrated` 初始是 `false`，迁移成功后会自动变成 `true`；要是有合并进来的旧配置，日志会提醒你最好重启一次~ 失败了就会保持 `false` 下次启动再试，这字段是用来记迁移状态的，别手欠去重置它呀，全新安装没有旧配置时也会自动标成完成
+</Callout>
+
+嘿，这可是我现在最喜欢、也是最灵动聪明的思考大脑啦~
+
+比起以前那种一问一答的客服腔，CoreReply 让我更像一个真正活在群里的群友：我会看大家聊天的气氛偷偷插话、偶尔还会故意打错字、无聊犯困了也可能会闹点小脾气呢
+
+核心代码在：`run/core_reply/`  
+配置文件在：`run/core_reply/config.yaml`  
+在 WebUI 里的名字是：`core_reply 新版ai对话.config`
+
+---
+
+## 配置对话 API
+
+在 WebUI 里打开 `core_reply 新版ai对话.config`，或者直接用文本编辑器打开 `Eridanus/run/core_reply/config.yaml`，找到下面这些字段：
+
+```yaml
+enable: True  # 开启后将自动禁用旧版ai回复
+llm:
+  provider: openai  #接口类型
+  stream: true   # 是否开启流式回复（需要模型支持）
+  func_calling: true  # 是否开启函数调用功能（需要模型支持）
+  max_tool_rounds: 10
+  openai:
+    api_keys:
+      - xxx
+    model: gemini-2.5-pro
+    base_url: http://api.apollodorus.xyz/v1
+```
+
+在 `api_keys` 里填好你的 `apikey`，`base_url` 就填基础地址，别把后面的 `/chat/completions` 也带进去哦  
+保存之后重启 bot，只要你的 key 和 `base_url` 没填错，我在群里就能正常开口说话啦~
+
+<Callout type="info" title="免费接口">
+官方给 Eridanus 用户准备了几个免费接口，里面就包含 `llm api`~  
+去 QQ 群 `1050663831` 就能领到  
+网关地址在 `http://api.apollodorus.xyz/`
+</Callout>
+
+<Callout type="info" title="进阶配置">
+下面开始就是进阶玩法啦，想让我更聪明更像真人就往下看吧~
+</Callout>
+
+## trigger_llm
+
+Eridanus 用的是多模型协作架构，上面填好了主回复模型，接下来还可以再配一个 `trigger_llm`~ 挑一个便宜又快的模型，把总结提取记忆、判断群里要不要插话、自我审核、翻译这些杂活全丢给它干就行
+
+```yaml
+trigger_llm:   #ai判断是否触发
+  enable: true
+  api_key: ""
+  base_url: "http://api.apollodorus.xyz/v1"   # 可以去我们的开发群1050663831获取免费apikey。
+  model: ""              # 填入你用于判断的廉价/快速模型
+  stream: True
+  whitelist_enabled: true  # 是否启用白名单模式，启用后只有在白名单中的群聊才会触发ai回复
+  whitelist:
+    - 1050663831
+  ignore_prefixes:  # 以这些字符串开头的消息将跳过 trigger_llm 判断，不触发AI回复流程
+    - "/"
+    - "#"
+  reply_max_chars: 150 #插嘴最多回复字数
+  reply_max_segments: 4 #插嘴最多回几句
+```
+
+填法和上面主模型一模一样~
+
+### 想要在群内自动插话
+
+`whitelist_enabled` 设为 `true` 的时候，把 `群号` 加进 `whitelist` 里，群里的每条消息都会发给我，让 `trigger_llm` 自己琢磨要不要接话  
+要是把 `whitelist_enabled` 设成 `false`，那所有群的每条消息都会走一遍这个判断，我看着气氛合适就会自己冒头啦
+
+## Memory Slots 记忆槽位机制 | Impression 印象机制
+
+这是给我准备的两套长期记忆机制，平时二选一就够用啦  
+两套机制干活用的都是 `trigger_llm` 里配好的模型~
+
+<Callout type="info" title="还有第三套机制">
+其实除了这两套，Eridanus 还做了第三套 [RAG 长期记忆](/docs/configuration/ai-chat/rag)，不过它需要额外配 embedding 模型，这里就不展开啦，感兴趣可以直接点过去看
+</Callout>
+
+```yaml
+context: # 上下文相关配置
+  max_turns: 20   # 私聊会话最多保留多少轮(一轮=一问一答)
+  group_context_window: 15   # 群聊上下文：读取群内最近N条消息作为旁观上下文
+
+  # 记忆体系模式选择与群生态槽位配置：当两者都启用时，可自行选择 ( "slots" | "impression" | "both")
+  user_memory_mode: "slots"    # 用户记忆模式：slots(槽位事实)、impression(主观印象)、both(两者兼备)。若设为slots且开了impression，系统视同impression关闭以节省API token并出warning
+  group_memory_mode: "slots"   # 群聊记忆模式：slots(群生态10槽位)、impression(群整体印象)、both(两者兼备)。若设为slots且开了群印象，同理视同群印象关闭以节省token
+  group_memory_whitelist_enabled: true # 群聊记忆是否启用白名单模式。true=白名单模式（仅白名单群触发群生态槽位/群印象）；false=全局模式（对所有群生效）
+  group_memory_whitelist: []            # 群聊记忆白名单群号列表。若开启了白名单模式但此处为[]，将自动使用trigger_llm配置的whitelist
+  user_trigger_turns: 3               # 用户记忆更新间隔（无论是槽位事实还是主观印象，每进行几轮对话触发一次更新，默认3轮）
+  group_trigger_messages: 10          # 群聊记忆更新间隔（无论是群生态槽位还是群整体印象，群公屏每积累多少条消息触发一次更新，默认10条）
+  group_reply_speaker_memory_count: 3 # 群聊回复时读取最近几位发言者的记忆（通用支持槽位事实与主观印象，默认3人）
+```
+
+### Slots 槽位机制
+
+槽位机制会分别盯着私聊对象、群聊和我自己来做记忆更新，项目部署完之后默认就是开启并用 Slots 机制来记东西的  
+每套槽位默认有 10 个记忆点，按照 `user_trigger_turns` 和 `group_trigger_messages` 的间隔，一触发就会自动从当前聊天里捞出符合槽位特征的信息，补进原来的槽位里
+
+10 个槽位分别长这样：
+
+```text
+【用户记忆槽位】
+"基础个人档案",
+"深度喜好偏好",
+"雷区禁忌点",
+"日常作息规律",
+"性格特质风格",
+"重要人际关系",
+"契约约定承诺",
+"重大生平里程1",
+"重大生平里程2",
+"近期核心焦点",
+
+【bot自身记忆槽位】
+"Bot独立生活状态",
+"Bot个人兴趣爱好",
+"Bot世界观个性",
+"Bot自发心愿目标",
+"Bot社交日常圈子",
+"Bot空间生活动态1",
+"Bot空间生活动态2",
+"Bot空间生活动态3",
+"Bot空间生活动态4",
+"Bot近期心境感悟",
+
+【群聊记忆槽位】
+"社群定位与核心圈子",
+"群规底线与敏感禁忌",
+"专属黑话与经典名梗",
+"活跃作息与时段节奏",
+"群体气氛与社交基调",
+"核心人物与成员生态",
+"常驻热门与高频话题",
+"重大历史与里程碑大事件",
+"Bot在本群的角色与契约",
+"近期核心焦点与走向",
+```
+
+有些槽位目前用到的程度还偏低，后续开发会慢慢把它们都盘活~
+
+```yaml
+#slot配置
+context: # 上下文相关配置
+  max_turns: 20   # 每个会话保存的最大消息轮数（一来一回=1轮）
+  group_context_window: 15   # 群聊上下文：读取群内最近N条消息作为旁观上下文（让bot感知群聊气氛）
+  session_ttl: 7200      # 2小时   # Redis TTL（秒）。会话历史缓存存活时间
+  # 记忆体系模式选择与群生态槽位配置：当两者都启用时，可自行选择 ( "slots" | "impression" | "both")
+  user_memory_mode: "slots"    # 用户记忆模式：slots(槽位事实)、impression(主观印象)、both(两者兼备)。若设为slots且开了impression，系统视同impression关闭以节省API token并出warning
+  group_memory_mode: "slots"   # 群聊记忆模式：slots(群生态10槽位)、impression(群整体印象)、both(两者兼备)。若设为slots且开了群印象，同理视同群印象关闭以节省tokenn: # Impression 主观印象总结系统
+  #..中间其他的省略了....
+  Slots: # Slots 结构化记忆槽位系统
+    enable_memory_slots: true   # 是否开启结构化长期固定事实记忆与Bot全局独立生活记忆层
+    global_memory_slot_count: 10  # Bot全局独立生活经历记忆槽位数（默认10条）
+    user_memory_slot_count: 10    # 每个用户的长期客观事实记忆槽位数（默认10条）
+    memory_slot_max_chars: 50    # 单条槽位记忆最大字数限制
+    enable_group_memory_slots: true  # 是否开启群专属结构化特征槽位（社群定位/禁忌/黑话/生态等10个槽位，替代群印象避免API浪费与上下文冗余）
+    group_memory_slot_count: 10      # 群记忆槽位数量（默认10个）
+    group_user_context_turns: 3      # 群聊中被@时，最多回溯该用户自身历史轮数（默认3轮，控制私聊上下文，把更多空间留给群公屏消息）
+```
+
+改这些配置项就能细调记忆槽位的行为啦
+
+### Impression 印象机制
+
+这是早期做出来的功能，原理是每隔几轮对话，就总结更新一次我对用户或者对群的主观印象，更偏中短期记忆，现在一般更推荐用上面更完善的 `Slots` 机制~  
+`如果你想用这套机制，得这样改配置：`
+
+```yaml
+context: # 上下文相关配置
+  max_turns: 20   # 每个会话保存的最大消息轮数（一来一回=1轮）
+  group_context_window: 15   # 群聊上下文：读取群内最近N条消息作为旁观上下文（让bot感知群聊气氛）
+  session_ttl: 7200      # 2小时   # Redis TTL（秒）。会话历史缓存存活时间
+  # 记忆体系模式选择与群生态槽位配置：当两者都启用时，可自行选择 ( "slots" | "impression" | "both")
+  user_memory_mode: "impression"    # 用户记忆模式：slots(槽位事实)、impression(主观印象)、both(两者兼备)。若设为slots且开了impression，系统视同impression关闭以节省API token并出warning
+  group_memory_mode: "impression"   # 群聊记忆模式：slots(群生态10槽位)、impression(群整体印象)、both(两者兼备)。若设为slots且开了群印象，同理视同群印象关闭以节省token
+  
+  Impression: # Impression 主观印象总结系统
+    enable_impression: true   # 是否启用用户印象记忆（跨会话）
+    impression_ttl: 604800  # 7天 印象保留时间
+    impression_max_chars: 180 #用户impression最大字数
+    enable_group_impression: false # 是否启用群聊气氛印象
+    group_max_chars: 120 #群聊印象最大字数
+```
+
+### 两个一起用 / 两个都不想要
+
+可以是可以，但**真不推荐**，只会白白多烧 token 嘛…  
+`非要同时开两套的话：`
+
+```yaml
+context: # 
+  # 记忆体系模式选择与群生态槽位配置：当两者都启用时，可自行选择 ( "slots" | "impression" | "both")
+  user_memory_mode: "both"    # 用户记忆模式：slots(槽位事实)、impression(主观印象)、both(两者兼备)。若设为slots且开了impression，系统视同impression关闭以节省API token并出warning
+  group_memory_mode: "both"
+```
+
+`要是不想用任何一套：`
+
+```yaml
+context: # 
+  # 记忆体系模式选择与群生态槽位配置：当两者都启用时，可自行选择 ( "slots" | "impression" | "both")
+  user_memory_mode: "none"    # 用户记忆模式：slots(槽位事实)、impression(主观印象)、both(两者兼备)。若设为slots且开了impression，系统视同impression关闭以节省API token并出warning
+  group_memory_mode: "none"
+```
+
+## 自我审核
+
+同样是借用 `trigger_llm` 的模型和接口，按 4 个评估维度悄悄检查当前聊天的上下文，要是真有人聊得太出格违规了，就会自动报给管理员知道
+
+```yaml
+context: 
+  #.....已省略其他配置项
+  anti_nsfw:
+    enable: true          # 是否开启审核系统，模型默认用trigger_llm的
+    trigger_turns: 5      # 几轮对话触发一次审查
+```
+
+## 修改人设
+
+人设文件全都放在 `Eridanus/data/system/chara` 文件夹里，挑一个你喜欢的填进下面这里就行~
+
+```yaml
+persona:  # 人设
+  name: ""  # 角色名（可选，留空则读取默认配置
+  system_prompt: ""   #系统提示词（留空则使用默认角色卡内容）建议在角色卡里写好system prompt，这里留空即可。
+  chara_file: "猫娘.txt"  #角色文件名，放在data/system/chara文件夹内。如开启 gptimage2接管sd，建议使用【猫娘gptimage2.txt】
+```
+
+你也可以直接改对应的角色卡，或者自己写一张全新的人设塞进去
+
+## 自动调用语音合成
+
+让我在回复消息的时候顺便给你发一条语音~  
+`tts_v2` 插件里带了好多说话人，只要把对应的 `speaker` 和语言类别填到这里，就能自动连上语音合成引擎啦
+
+```yaml
+tts:
+  voice_reply_probability: 30 # 回复时附带语音的概率（0=关闭，1-100=概率）。需要配置voice_model和相关参数
+  speaker: natuki  # api.apollodorus.xyz提供的语音模型说话人
+  lang_type: JP  #自动翻译
+```
+
+想自己加新的 speaker 的话，记得去翻一下 `tts_v2` 的文档哦
+
+## 情绪系统
+
+老实说，现在情绪系统的开发利用程度还挺低的，简单讲就是还没派上太大用场，具体怎么玩得更花还没想好…
+
+```yaml
+emotion:  # 情绪系统配置
+  enable: true
+  decay_rate_min: 20  # 情绪衰减速率（分钟/级，越小衰减越快）
+  default_mood: "还行，没啥特别的"  # 默认情绪（启动时）
+  moods:  # 情绪词库（会被注入到persona prompt的{mood}中）
+    - "挺好的，今天状态不错"
+    - "有点无聊，不知道聊啥"
+    - "困了，有点犯懒"
+    - "还行，没啥特别的"
+    - "有点烦，不过没关系"
+    - "今天心情好，想聊天"
+    - "脑子有点转不动了"
+  redis_db: 4  # 情绪Redis db编号
+```
+
+## 权限设置
+
+要是不想让谁都能随便拉着我聊天，就在这儿卡一下权限等级：
+
+```yaml
+permission:
+  group_reply_level: 0  # 群聊回复所需权限等级
+  private_reply_level: 0  # 私聊回复所需权限等级
+```
+
+## 拟人化机制
+
+说白了就是让我的说话节奏和动作更像个真人，一方面更有聊天沉浸感，另一方面说不定也能稍微降点被风控的概率（？）
+
+```yaml
+human_like:  # 模拟人类回复特征的配置
+  typing_delay_ms_per_char: 30 # 打字延迟模拟（毫秒/字，0=关闭）
+  typing_delay_max_ms: 4000 # 最大打字延迟上限（毫秒）
+  split_threshold: 60 # 消息分割：超过N字自动拆成多条发（0=不分割）
+  split_interval_ms: 800  # 分割后每条消息之间的间隔（毫秒）
+  typo_probability: 8  # 偶尔故意打错字的概率（0-100）。0=关闭
+  ignore_probability: 15  # 不回复的概率（模拟"看了不回"，0=总是回，100=从不回）。仅对概率触发有效
+  quote_reply: true  # 是否在回复时随机引用原消息
+  quote_reply_probability: 40   # 引用概率（0-100）
+```
+
+## Skills 支持
+
+就像 agent 一样，Eridanus 也能调用你预设的 skill，不过平时一般不太用得上~  
+因为 Eridanus 的 `cli_bridge` 插件已经能让我直接去喊宿主机上装好的 `codex cli` 和 `claude cli` 了，那边的生态成熟得多，所以通常不太建议再往 Eridanus 里塞 skill
+
+```yaml
+skills:  # LLM Skill 风格技能包动态加载。放在skills目录下
+  enable: false
+  skills_dir: "skills"
+  include_catalog: true          # 是否把所有可用 skill 的 name/description 注入 prompt，方便模型知道能触发什么
+  llm_select: true               # 是否允许模型先看元数据，再通过 load_skill/read_skill_file/run_skill_script 函数按需加载
+  enable_skill_tools: true       # 是否注册 skill 相关函数调用工具
+  auto_trigger: true             # 是否根据本轮用户文本自动预加载 skill 正文，作为模型选择机制的兜底
+  always_load: []                # 总是加载的 skill 名称列表，例如 ["my-skill"]
+  max_loaded_skills: 3           # 单轮最多加载几个 skill 正文
+  max_skill_chars: 240000          # 单个 SKILL.md 正文最大注入字符数，防止上下文爆炸
+  max_file_chars: 240000          # read_skill_file / run_skill_script 输出最大注入字符数
+  reload_interval_seconds: 100    # 扫描 skills 文件夹的最小间隔，支持运行中热更新
+  allow_script_execution: false   # 是否允许执行 skill 包 scripts/ 下的脚本，默认关闭更安全
+  script_timeout_seconds: 20
+  allowed_script_extensions:
+    - ".py"
+```
+
+## MCP 支持
+
+```yaml
+mcp:  # MCP stdio server 配置。启动后会把 MCP tools 暴露为 mcp__server__tool 函数调用工具
+  enable: false
+  startup_timeout_seconds: 60
+  tool_call_timeout_seconds: 120
+  mcpServers:
+    godot:
+      command: "npx"
+      args:
+        - "@coding-solo/godot-mcp"
+      env:
+        GODOT_PATH: "D:/SteamLibrary/steamapps/common/Godot Engine/godot.windows.opt.tools.64.exe"
+        DEBUG: "true"
+
+    another_server:
+      command: "python"
+      args:
+        - "path/to/server.py"
+      env:
+        SOME_KEY: "some-value"
+
+    filesystem:
+      command: "npx"
+      args:
+        - "@modelcontextprotocol/server-filesystem"
+        - "D:/some/allowed/path"
+```
+
+## 指令
+
+```yaml
+/clear   #清除对话上下文
+/clear rag  #清除RAG
+/clear slots  #清除记忆槽位
+/clear impression  #清除impression
+```

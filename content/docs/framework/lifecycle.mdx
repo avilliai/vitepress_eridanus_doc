@@ -1,0 +1,67 @@
+---
+title: 生命周期与元事件流
+description: 理解 Eridanus 启动时序、LifecycleMetaEvent 后台任务拉起与 ExtendBot 过滤机制
+---
+
+Eridanus 的事件体系由底层 SDK（`developTools/event/`）定义，并由框架核心 `ExtendBot` 进行全局生命周期流控制。
+
+## 1. 核心生命周期时序
+
+```text
+[主进程启动]
+     ↓
+[YAMLManager 加载全部配置]
+     ↓
+[PluginManager 扫描并装载插件 main(bot, config)]
+     ↓
+[WebSocket 建立连接并鉴权成功]
+     ↓
+[广播 LifecycleMetaEvent (sub_type="enable" / "connect")]  ← 适合在此拉起常驻定时任务与轮询
+     ↓
+[持续消息监听与事件派发循环 (GroupMessageEvent / PrivateMessageEvent...)]
+     ↓
+[进程优雅退出或断开连接]
+```
+
+## 2. 监听 LifecycleMetaEvent 启动后台协程
+
+对于需要随机器人启动的常驻任务（如 B 站动态轮询、Git 更新检查、空间保活、定时清理临时文件），不要在 `def main(bot, config):` 中直接调用 `asyncio.run()` 或编写阻塞的 `while True` 循环，否则会卡死主线程的插件加载过程。
+
+正确的做法是监听 `LifecycleMetaEvent`，在连接就绪阶段通过 `asyncio.create_task` 拉起后台协程，并保留任务句柄防止重复启动：
+
+```python
+import asyncio
+from developTools.event.events import LifecycleMetaEvent
+
+# 定义全局后台任务句柄，防止热重载时重复启动多份任务
+background_task = None
+
+async def my_worker_loop(bot, config):
+    bot.logger.info("后台定时巡检任务已启动~")
+    while True:
+        try:
+            # 业务轮询逻辑
+            await asyncio.sleep(60)
+        except asyncio.CancelledError:
+            bot.logger.info("后台任务收到取消信号，优雅退出...")
+            break
+        except Exception as e:
+            bot.logger.error(f"后台任务异常: {e}")
+            await asyncio.sleep(5)
+
+def main(bot, config):
+    @bot.on(LifecycleMetaEvent)
+    async def on_lifecycle(event: LifecycleMetaEvent):
+        global background_task
+        # 仅在 Bot 建立连接就绪阶段启动后台任务
+        if background_task is None or background_task.done():
+            background_task = asyncio.create_task(my_worker_loop(bot, config))
+```
+
+## 3. ExtendBot 框架级过滤机制
+
+派发到插件的事件均已经过 `ExtendBot`（`framework_common/framework_util/websocket_fix.py`）的三重过滤与监控：
+
+1. **黑名单过滤**：发信人 QQ 或群号命中 `black_and_white_list.yaml` 的黑名单时，消息在底层直接丢弃，不会触发插件逻辑。
+2. **白名单模式**：开启全局群白名单后，非白名单群的消息一律静默忽略。
+3. **执行耗时监控（HandlerMonitor）**：框架监控每个插件回调的执行耗时。若某个回调阻塞超过设定阈值（默认 10 秒），日志会输出黄色警告并附带插件文件路径，用于定位慢查询或网络阻塞问题。

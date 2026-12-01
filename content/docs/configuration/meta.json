@@ -1,0 +1,16 @@
+{
+  "title": "配置与功能",
+  "pages": [
+    "index",
+    "basic-config",
+    "yaml-guide",
+    "system",
+    "webui",
+    "ai-chat",
+    "ai-creation",
+    "acg",
+    "entertainment",
+    "media",
+    "automation"
+  ]
+}

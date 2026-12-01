@@ -1,0 +1,57 @@
+---
+title: qsign 签名服务
+description: 使用项目提供的 qsign 签名服务与 Yogurt（Milky 协议）接入 QQ
+---
+
+<Callout type="info" title="说明">
+由于 SnowLuma、NapCat、LLOneBot 等上游协议端陆续停止更新或删库，短期内很难有新的替代品。为了保证 Eridanus 正常使用，项目提供了闭源的 qsign 签名服务供用户对接 Yogurt（Milky 协议）。
+</Callout>
+
+## 关于签名服务
+
+- 签名网关地址：[qsign.apollodorus.xyz](http://qsign.apollodorus.xyz/)
+- 注册需要**邀请码**（免费，进 QQ 群 `1050663831` 获取）
+- 每个注册账号可绑定 **2 个 QQ 号**
+- 服务端对应 QQ 版本为 `54395`，已做过多账号长期挂机测试
+
+## 1. 创建密钥并绑定 QQ
+
+登录签名网关后创建 API Key（形如 `qsk_ObEKCp3psZElp7W-U114514om-X191980`），在绑定栏填上你要挂机的 QQ 号。
+
+![创建密钥并绑定QQ](/qsign/qsign1.png)
+
+## 2. 下载并配置 Yogurt
+
+点页面里的 `接入指南`：
+
+1. 前往 [yogurt-releases](https://github.com/SaltifyDev/yogurt-releases/releases) 下载 Yogurt。
+2. 在网关页面下载 `app-info.json` 和 `config.json`：
+
+![下载配置文件](/qsign/img.png)
+
+3. 解压 Yogurt，把 `app-info.json` 和 `config.json` 放到 Yogurt 根目录。
+4. 启动 Yogurt 并扫码登录。
+
+## 3. 配置 Eridanus 连接 Milky
+
+你也可以在引导工具里选 Milky 协议并填 `3002` 端口。如果想手动改配置，打开 `run/common_config/basic_config.yaml`：
+
+```yaml
+protocol:
+  type: "milky"   # 必须改成 milky
+
+  # Milky (1.3) 协议配置（适用于 Yogurt）
+  milky:
+    access_token: ""   # 鉴权 token，默认留空
+    client:
+      enable: true
+      api_url: "http://127.0.0.1:3002"
+      api_timeout: 60
+      event_ws_url: "ws://127.0.0.1:3002/event"
+    webhook_server:
+      enable: false
+      host: "0.0.0.0"
+      port: 8082
+```
+
+改完保存，启动 Eridanus 就能连上 Yogurt 了。

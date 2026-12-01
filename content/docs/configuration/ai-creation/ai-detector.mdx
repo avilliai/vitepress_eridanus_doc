@@ -1,0 +1,42 @@
+---
+title: AI 图片甄别检测
+description: 配置 Sightengine API 检测图片是否为 AI 生成及生成概率评分
+---
+
+这张图看着是挺精致… 不过到底是画师辛辛苦苦手绘出来的，还是 AI 几秒钟跑出来的呢？发给我看看，我帮你掌掌眼~
+
+AI 图甄别模块接了专业的深度视觉特征分析模型和 Sightengine API，能把图片里的高频噪点规律、生成模型痕迹翻出来看，再给你一个精确的 AI 生成概率评分和结论
+
+## 源码入口与核心配置
+
+- **代码入口**：`run/ai_generated_art/aiDraw.py`
+- **配置文件路径**：`run/ai_generated_art/config.yaml` 的 `sightengine` 区块
+- **底层工具**：视觉特征分析服务
+
+配置很简单，填上凭据就行：
+
+```yaml
+sightengine:
+  # Sightengine 官方 API 凭据（可前往 https://dashboard.sightengine.com/ 免费注册获取）
+  api_user: "your_api_user_id"
+  api_secret: "your_api_secret_key"
+```
+
+## 触发指令
+
+指令由 `aiDraw.py` 里的事件监听器直接接着，群聊和私聊都能用：
+
+| 触发方式 | 操作步骤 | 作用效果 |
+| :--- | :--- | :--- |
+| **图文同行** | 发一条带 `ai图检测` 的消息，同时把图片附在里面 | 系统自动提取图片特征，算出这张图是 AI 生成的概率百分比（比如 `该图片为 AI 生成的概率为: 98.4%`） |
+| **向导等待** | 1. 先发文字 `ai图检测`<br />2. 机器人提示你发送要鉴别的图片<br />3. 紧接着把目标图片发出来 | 自动下载图片并回传特征打分和判定结果 |
+
+> 如果是自己亲手画的图，就别拿来考我啦，在我这儿肯定永远给你打 100% 人类真心分~
+
+## 如果你想做什么，应该改哪里？
+
+1. **发完指令报错提示“鉴别服务未配置”**：
+   - 打开 `run/ai_generated_art/config.yaml`
+   - 看看 `sightengine.api_user` 和 `sightengine.api_secret` 有没有填好有效凭据
+2. **下图片或者调 API 半天没动静**：
+   - 检查一下 `run/common_config/basic_config.yaml` 里的 `proxy` 开了没，Sightengine 服务器在境外，挂个稳定的代理会快很多~

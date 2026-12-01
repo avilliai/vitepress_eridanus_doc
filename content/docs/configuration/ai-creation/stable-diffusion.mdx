@@ -1,0 +1,78 @@
+---
+title: Stable Diffusion 本地与云端专业绘图
+description: 配置 SD-WebUI / reForge 绘图后端、WD14 识图反推与三大绘图后端选型
+---
+
+<Callout type="info" title="免费接口与多后端并存">
+官方给 Eridanus 用户准备了几个免费接口（网关在 `http://api.apollodorus.xyz/`，去 QQ 群 `1050663831` 就能拿到 API Key）~  
+现在 Eridanus 的绘图体系由 **[ComfyUI（Illustrious）](/docs/configuration/ai-creation/comfyui)**、**Stable Diffusion WebUI** 和 **[GPTImage2（OpenAI 标准）](/docs/configuration/ai-creation/gpt-image2)** 三个对等后端一起撑着，共用同一套 [衣橱系统与人设锚点](/docs/configuration/ai-creation/wardrobe)
+</Callout>
+
+如果你自己在本地或者云端搭了 **SD-WebUI / reForge**，依然可以接着用经典的那一套操作——切底模、看 LoRA、WD14 识图反推、局部重绘和队列管理全都保留着呢
+
+- **核心代码**：`run/ai_generated_art/aiDraw.py`、`run/ai_generated_art/service/aiDraw.py`
+- **配置文件**：`run/ai_generated_art/config.yaml` 的 `ai绘画` 区块
+
+---
+
+## 交互指令
+
+### 基础生图与风格
+
+- **`画 <提示词>`**：会并发触发 `ai绘画` 里开着的所有后端（`comfyui画图`、`sd画图`、`gptimage2画图`、`novel_ai画图` 还有内置免费接口这些；要是开了 `gptimage2.接管sd: true`，就会直接转给 GPTImage2 画）
+- **`dan <Tag>`**：Danbooru 英文 Tag 联想查询（比如 `dan 1girl`）
+
+### 图生图与重绘
+
+- **`重绘 <提示词>`** / **`重绘`**：走 SD-WebUI 图生图流程（注意：如果想喊 ComfyUI 来图生图，要用 `cf重绘` / `comfy重绘` / `以图生图`，具体看 [ComfyUI 工作流绘图](/docs/configuration/ai-creation/comfyui)）
+- **`局部重绘 <提示词>`**：进入局部蒙版重绘
+- **`/clearre`**：清掉当前缓存的重绘临时状态和底图
+
+### 模型控制与参数调整（需开启 `sd画图: true`）
+
+- `ckpt` / `ckpt2 <模型名>`：查看 / 热切换底模
+- `lora` / `sampler` / `scheduler`：查看可用 LoRA、采样器（比如 `Euler a`）和调度器
+- `setsd <参数>` / `setre <参数>`：动态改文生图和重绘参数（比如 `--w 1024 --h 1536 --steps 28`）
+
+### 辅助工具与识图
+
+- `tag`：WD14 识图反推英文标签
+- `imginfo`：读取图片 PNG Info 元数据（Prompt / Seed / 参数）
+- `interrupt` / `skip`：中止或跳过当前的 SD 任务
+
+---
+
+## 核心配置片段一览（`run/ai_generated_art/config.yaml`）
+
+```yaml
+# 对话 Function Calling 与 QQ 空间默认绘图后端（可选: "comfyui", "sd", "gptimage2", "nano_banana", "novelai"）
+文生图function_calling后端: "sd"
+
+ai绘画:
+  sd画图: false                      # SD-WebUI 后端开关（如使用 ComfyUI 请开启上方 comfyui画图）
+  comfyui画图: true                  # ComfyUI (Illustrious) 开关
+  gptimage2画图: false               # GPTImage2 同级并发生图开关
+  novel_ai画图: false                # NovelAI 开关
+  内置ai绘画1开关: true              # 免费聚合接口
+  内置ai绘画2开关: true              # ModelScope NoobXL 免费生图
+
+  sdUrl:
+    - "http://api.apollodorus.xyz"   # 你的 SD-WebUI 地址或网关地址
+  apikey: ""                         # 网关/WebUI API Key
+  sd审核和反推api: ""                # WD14 反推插件地址（支持与 sdUrl 共用）
+  sd默认启动模型: "waiIllustriousSDXL_v170.safetensors"
+  反推和审核使用模型: "wd14-vit-v2-git"
+  sd画图默认分辨率: "1280,1728"      # 宽,高（推荐 1200-1800 区间）
+  sd最大分辨率: "1800,1800"
+  sd队列长度限制: 6
+  sd超时时间: 600
+```
+
+---
+
+## 三大后端如何选择与搭配
+
+- **想要精致二次元手绘线稿和各种开源自定义 LoRA**：推荐把 `文生图function_calling后端` 设成 `"comfyui"`，再去配一下 [ComfyUI 工作流绘图](/docs/configuration/ai-creation/comfyui)
+- **想靠大白话自然语言理解、多图编辑，或者懒得折腾本地部署**：推荐把 `文生图function_calling后端` 设成 `"gptimage2"`，去看看 [GPTImage2 绘画工坊](/docs/configuration/ai-creation/gpt-image2)
+- **手里已经有现成的本地 SD-WebUI / reForge**：把 `ai绘画.sd画图` 改成 `true`，再填好 `sdUrl` 就能直接用了
+- **QQ 空间配图和角色人设统一管理**：三个后端全都直接去读 [衣橱系统与人设锚点](/docs/configuration/ai-creation/wardrobe) 和 `run/ai_generated_art/config.yaml`，不用到处重复抄配置~

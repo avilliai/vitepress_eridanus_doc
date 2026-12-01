@@ -1,0 +1,43 @@
+---
+title: Gemini Nano-Banana 图像编辑
+description: 使用基于 Gemini 多模态模型的 Nano-Banana 进行多轮交互式自然语言修图
+---
+
+想对一张现有的图片动点大手术？比如把白天的风景直接改成繁星夜空、或者给画里的女孩子加上一顶贝雷帽~
+
+Nano-Banana 接进了基于 Gemini 多模态大模型的看图和改图能力，支持多轮交互，用自然语言就能指哪改哪
+
+核心代码在：`run/ai_generated_art/gemini_nano_banana.py`  
+配置文件在：`run/ai_generated_art/config.yaml`
+
+## 交互指令
+
+整个改图流程是个状态机，照着下面几个指令来就行：
+
+- `#nano`
+  - 发一个 `#nano` 就能开启图像编辑对话流~
+  - 我会提示你已经进入 Nano 编辑模式，接下来你先丢一张要改的底图进来，再把想怎么改告诉我就行（比如：“把裙子变成浅蓝色百褶裙，背景加上樱花飘落效果”）
+- `#view`
+  - 看看当前会话里已经攒了哪张底图、记了哪些修改要求
+- `#ok`
+  - 确认提交！系统会把底图和修改要求打包发给 Gemini Image 图像编辑模型，直接把改好的图吐给你~
+- `#clear`
+  - 突然不想改了？发 `#clear` 就能把这次编辑缓存清掉并退出会话
+
+## 核心配置片段一览（`run/ai_generated_art/config.yaml`）
+
+```yaml
+ai绘画:
+  nano_banana_key:
+    - "YOUR_GEMINI_API_KEY_HERE" # 必须填入支持图像生成的 Gemini API Key
+  nano_banana_config:
+    model: "gemini-3-pro-image-preview" # 图像编辑模型标识
+    base_url: "https://generativelanguage.googleapis.com"
+```
+
+## 如果你想修改，应该改哪里？
+
+- **提交 `#ok` 之后报错提示 API 失败或者未授权？**
+  - 检查一下 `nano_banana_key` 里填的是不是有效的 Google Gemini API 凭证
+- **需要走中转网关或者反向代理？**
+  - 把 `base_url` 换成你的中转站地址，就能顺畅绕过网络限制改图啦

@@ -1,0 +1,82 @@
+---
+title: ComfyUI 工作流绘图（Illustrious）
+description: 配置 ComfyUI 网关或本地服务、WAI-NSFW-Illustrious 底模与衣橱联动生图
+---
+
+<Callout type="info" title="免费算力网关接入">
+官方给 Eridanus 用户准备了可以直接连的云端 ComfyUI API 哦~  
+- **获取 API Key**：去开发 QQ 群 `1050663831` 的网关面板申请 `sk-` 密钥就行  
+- **网关地址**：`http://api.apollodorus.xyz/comfyui`（或者直接填 `http://api.apollodorus.xyz`）
+</Callout>
+
+Eridanus 已经把 ComfyUI 默认底模换成了二次元光辉系列的 **WAI-NSFW-Illustrious v17.0（SDXL）**，而且直接和 [衣橱系统](/docs/configuration/ai-creation/wardrobe) 打通了~ 不仅能自动把 `<lora:模型名:权重>` 抽出来串成节点、`pixel_shuffle` 加密图本地无损解密，还能拿来跑自然对话生图和 QQ 空间动态配图呢
+
+- **核心代码**：`run/ai_generated_art/service/comfyui_drawer.py`、`run/ai_generated_art/service/prompt_optimizer.py`
+- **配置文件**：`run/ai_generated_art/config.yaml` 的 `comfyui` 和 `ai绘画` 区块
+
+---
+
+## 交互指令
+
+### 1. 群聊文生图
+
+- **`画 <描述或关键词>`**：开着 `ai绘画.comfyui画图: true` 的时候，会直接喊 ComfyUI 并行出图
+- **自然对话 Function Calling**：聊天时让我画张图或者发自拍，只要 `文生图function_calling后端: "comfyui"`，我就会自动走 `text2img` 调 ComfyUI，顺手把衣橱里的角色锚点、今天穿的衣服还有画风 LoRA 全塞进去~
+
+### 2. ComfyUI 专属以图生图（img2img）
+
+支持 **图文一起发**、**引用带图消息回复** 或者 **先发指令再发底图**：
+
+- **`cf重绘 <修改需求>`** / **`comfy重绘 <修改需求>`**
+- **`cf以图生图 <修改需求>`** / **`comfy以图生图 <修改需求>`**
+- **`以图生图 <修改需求>`** / **`图生图 <修改需求>`**
+- *(当 `文生图function_calling后端: "comfyui"` 时，还额外认 `重绘`、`垫图` 开头；不过为了不和传统 SD 的 `重绘` 撞车，平时还是优先用 `cf重绘` / `comfy重绘` 最稳~)*
+
+指令后面的中文需求会经过 `optimize_prompt_for_img2img` 自动翻成纯英文 Danbooru Tag，顺便自己估算一个合适的 `denoise` 重绘幅度（`0.2~0.85`，默认 `0.65`）
+
+---
+
+## 核心配置一览（`run/ai_generated_art/config.yaml`）
+
+### 方式 A：使用项目网关（推荐，不用自己部署）
+
+```yaml
+文生图function_calling后端: "comfyui"
+
+comfyui:
+  url: "http://api.apollodorus.xyz/comfyui"   # 或直接填 http://api.apollodorus.xyz
+  apikey: "sk-xxxxxxxxxxxxxxxxxxxxxxxx"        # 网关 API Key（请求头自动附带 Bearer Token）
+  comfyui画图: true
+  default_ckpt: "waiIllustriousSDXL_v170.safetensors"
+  clip_skip: -2
+  default_lora: "DeniaV1-Nuclear1811-IL.safetensors"
+  default_lora_strength: 0.3
+  fixed_loras: []                              # 留空时由衣橱 art_anchor 中的 <lora:...> 自动串联
+  default_steps: 28
+  default_cfg: 5.5
+  default_sampler: "euler_ancestral"
+  default_scheduler: "normal"
+  default_width: 1280
+  default_height: 1728
+  decrypt_encrypted_image: true
+  decrypt_password: "1234"
+```
+
+### 方式 B：直连自建 ComfyUI
+
+把 `comfyui.url`（也兼容 `base_url` 字段）改成你自己的 ComfyUI 地址（比如 `http://127.0.0.1:8188` 或者 Cloudflare Tunnel URL），`apikey` 留空就搞定了
+
+### 可选进阶：大模型控制生图
+
+把 `comfyui.主模型控制生图` 设为 `true` 之后，就能用 `llm_config`（留空默认复用 `core_reply` 主模型）自动润色英文 Tag、挑合适的 LoRA 和采样参数，同时还会保留衣橱的防畸变负面约束哦~
+
+---
+
+## 常见问题排查
+
+1. **网关返回 401 / 429 报错**
+   - 检查一下 `comfyui.apikey` 有没有填错、是不是 `sk-` 开头，或者今天 ComfyUI 配额是不是已经薅完了（网关只在 `POST /prompt` 提交生图的时候扣次数，轮询 `/history` 和下载 `/view` 都不扣配额的）
+2. **自定义采样器写成 `euler_a` 报错**
+   - ComfyUI 节点只认全称 `euler_ancestral`（效果和 SD WebUI 的 `Euler a` 一模一样），别写成 `euler_a` 啦
+3. **传回马赛克 / 像素打乱图片**
+   - 说明服务端开了 `pixel_shuffle` 防和谐加密，确认一下 `decrypt_encrypted_image: true` 且 `decrypt_password` 和服务端对得上就行（默认是 `"1234"`）

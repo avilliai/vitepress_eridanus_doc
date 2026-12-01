@@ -1,0 +1,104 @@
+---
+title: 多知识库：让 Bot 查阅你的文档
+description: 配置 CoreReply 多知识库，导入手册、群规或世界观文档供 Bot 检索参考
+---
+
+知识库是用来塞你手动整理的手册、群规、世界观设定这类**外部参考资料**的；而 [RAG 长期记忆](/docs/configuration/ai-chat/rag) 是从日常聊天里慢慢攒事实和对话片段~  
+知识库直接复用现有的 SQLite 和 Embedding，不用再折腾独立向量库、新依赖或者另写配置文件
+
+<Callout type="warn" title="共享范围">
+所有启用的库都会在 **RAG 允许的私聊和白名单群聊之间共享**，目前没有按库、按用户或者按群卡权限的功能。千万别往里塞密码、私人记录，或者只准特定群看的敏感资料哦
+</Callout>
+
+## 第一次启用
+
+1. 先照着 [RAG](/docs/configuration/ai-chat/rag) 把 CoreReply 和 Embedding 配好；如果本来就有可用的服务，直接复用就行
+2. 在 **Eridanus 项目根目录**建好下面的文件夹，放进 UTF-8 编码的 `.txt` 或 `.md` 文档。注意不是建在文档站目录里呀
+
+```text
+Eridanus/
+├─ run/core_reply/rag.yaml
+└─ data/knowledge/
+   ├─ manual/
+   │  └─ 使用手册.md
+   └─ worldview/
+      └─ 世界观.txt
+```
+
+3. 编辑 `run/core_reply/rag.yaml`（WebUI 里是 `core_reply 新版ai对话.rag`），**把下面这些字段合并进去，别把整个文件覆盖了，也别把原来的 Embedding 设置删掉**
+
+```yaml
+enable: true # RAG 总开关
+knowledge_base:
+  enable: true
+  root_dir: data/knowledge
+  libraries:
+    - name: manual
+      path: data/knowledge/manual
+      enable: true
+    - name: worldview
+      path: data/knowledge/worldview
+      enable: true
+```
+
+4. **重启 Bot**，等启动后的后台索引跑完，再去允许使用 RAG 的聊天里提问~ 第一次建索引快不快取决于你的文档数量和接口速度
+5. 想测一下灵不灵，可以在手册里写一句“蓝色按钮用于导出日志”，然后问我“手册里的蓝色按钮有什么作用？”，记得结合回答和同步日志一起看，别光听模型语气像那么回事就以为成功了
+
+路径是相对于 Eridanus 项目根目录的，每个库目录都必须在 `root_dir` 的子目录里，拒绝符号链接、重名库和重叠目录。默认 `data/knowledge` 已经被 Git 忽略了；要是你自己改了项目内的 `root_dir`，记得自己加进忽略规则里，免得把资料传上去了
+
+## 更新、删除和停用
+
+- 默认启动时会扫一遍，之后每 **300 秒**在后台增量同步一次，只处理改动过的文档
+- 添加、修改文档：保存好等下一轮同步就行；建议按主题分好 Markdown 标题和短段落，查起来更准~
+- 删除文档：下次成功同步时会自动清掉对应的索引。要是单篇文档读取、编码或向量化失败，会先保留上一次的索引；目录扫描失败也不会清空已有数据，所以在修好之前可能还会召回旧内容
+- 停用单个库：把它的 `enable` 改成 `false` 然后重启。关掉 `knowledge_base.enable` 也不会影响原来的聊天长期记忆
+- 把 `sync.interval_seconds` 设成 `0` 就能关掉周期扫描，`sync.on_startup` 管启动时扫不扫
+- 改了知识库配置需要重启，光增删改文档不用重启。全部通过目录和 YAML 管理，没有专门的“上传知识库”聊天指令
+
+<Callout type="error" title="不要删库刷新">
+索引复用的是 `data/dataBase/mai_rag_memory.db`，里面还存着聊天长期记忆呢！想刷新知识库就去增删改文档等同步，千万别直接把整个数据库文件删了
+</Callout>
+
+## 默认参数与可选重排
+
+一般不用动它们，真要调的话把下面这些字段合进原有的 `knowledge_base` 里就行，别整份覆盖：
+
+```yaml
+knowledge_base:
+  sync:
+    on_startup: true
+    interval_seconds: 300
+  chunk:
+    max_chars: 1000
+    overlap_chars: 120
+  retrieval:
+    min_similarity: 0.35
+    candidate_k: 20
+    top_k: 4
+    max_prompt_chars: 1600
+    timeout_seconds: 10
+  reranker:
+    enable: false
+    base_url: https://api.siliconflow.cn/v1
+    endpoint: rerank
+    api_key: ''
+    model: BAAI/bge-reranker-v2-m3
+    timeout_seconds: 10
+```
+
+- 重叠字符数最多是块长的一半；`candidate_k` 是初筛候选数，`top_k` 是最终拿去参考的块数，`min_similarity` 负责把相似度太低的资料滤掉
+- `max_prompt_chars` 算的是注入**字符**预算，不是 Token 数；检索超时则是包含了重排在内的整次查询预算
+- 重排（reranker）默认关着，有需要可以接兼容 `/rerank` 的 HTTP 服务；就算重排挂了也会自动退回余弦相似度排序，检索失败或超时也会退回普通回复，不会把对话卡死
+- 直接复用 RAG 的 OpenAI 兼容或 Cloudflare Embedding。要是换了服务商、模型或者维度，会用到不同的索引命名空间，得重新跑一遍向量化；建索引和查询都会按你的接口计费哦
+
+查出来的资料会带着库名、文件名和章节名，作为独立的 system 参考资料塞进提示词里，不会混进用户的聊天归档。不过模型也没法保证每次都 100% 命中、引对或者答对，特别关键的答案还是去翻原文最稳妥~
+
+## 常见问题
+
+- **找不到资料**：依次检查两个总开关、当前会话在不在允许范围、库有没有注册和启用、路径对不对、是不是 UTF-8 编码、Embedding 接口能不能通，还有同步到底跑完没有
+- **内容不相关或太少**：先把文档的标题和主题分段理顺，再看情况调阈值、候选数和注入预算，不用一上来就急着加钱上重排服务
+- **还在回答旧内容**：看看周期扫描是不是关了、日志里有没有扫描或向量化报错；另外模型有时候会借用当前会话上下文瞎猜，别光凭一次回答就断定索引没更新
+
+## 开发入口
+
+`run/core_reply/service/rag_knowledge.py` 负责扫描、切块、同步和检索；`RAGMemory` 管生命周期，`ReplyEngine` 负责并行召回和取消回收，`PromptBuilder` 把出处拼进提示词。数据库、磁盘读写和向量排序都在线程里跑，不会把事件循环卡住~

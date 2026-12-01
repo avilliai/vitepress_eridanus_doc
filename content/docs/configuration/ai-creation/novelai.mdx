@@ -1,0 +1,45 @@
+---
+title: NovelAI 专业二次元绘画（NAI3 / NAI4）
+description: 配置 NovelAI V3 / V4 官方接口进行文生图与垫图重绘
+---
+
+说到二次元二创和日系动漫审美，NovelAI 的含金量懂的都懂吧~
+
+Eridanus 直接接好了官方 NovelAI 的最新生成 API（V3 和 V4 分支都支持），不管是纯输正向 Tag 画图，还是丢一张底图进去重绘，都能稳稳出图
+
+核心代码在：`run/ai_generated_art/aiDraw.py`  
+配置文件在：`run/ai_generated_art/config.yaml` 的 `ai绘画` 区块
+
+## 交互指令
+
+下面这几个前缀别敲错了，**指令和 Tag 中间一定要留空格**：
+
+- `n4 <Tag关键词>`
+  - 示例：`n4 1girl, cat ears, silver hair, blue eyes, cute dress, high quality`
+  - 调用最新的 NovelAI V4 模型画二次元图
+- `n3 <Tag关键词>`
+  - 示例：`n3 1girl, solo, cherry blossoms, school uniform`
+  - 调用经典的 NovelAI V3 动漫模型画图
+- `n4re <Tag关键词>` 或 `n4re`
+  - 进入 N4 图生图 / 垫图重绘模式，发指令的时候顺带附一张图，或者紧接着再发一张参考图，就会在原图构图上融合新 Tag 重画一遍
+- `n3re <Tag关键词>` 或 `n3re`
+  - 进入 N3 图生图 / 垫图重绘模式
+
+*(注：必须在配置文件里把 `novel_ai画图` 设为 `true`，而且填好有效的 Token，这些指令才会理你哦)*
+
+## 核心配置片段一览（`run/ai_generated_art/config.yaml`）
+
+```yaml
+ai绘画:
+  novel_ai画图: true       # NovelAI 功能总开关，必须设为 true
+  nai_key:                # NovelAI 官方授权 Token 列表
+    - "pst-xxxxxxxxxxxxxxxxxxxxxxxx"
+  ai绘画所需权限等级: 0     # 使用绘图功能所需的最低用户等级
+```
+
+## 如果你想修改，应该改哪里？
+
+- **发了 `n4` / `n3` 结果一点反应都没有？**
+  - 先看看 `ai绘画.novel_ai画图` 有没有改成 `true`，再检查 `ai绘画.nai_key` 里的 NovelAI 密钥格式对不对（一般都是 `pst-` 开头的）
+- **国内服务器连 NAI 老是超时？**
+  - NovelAI 官方服务器在境外，要是你的机器人跑在国内机器上，记得去全局 `run/common_config/basic_config.yaml` 里把 `proxy` 代理配好，不然握手能卡到天荒地老…

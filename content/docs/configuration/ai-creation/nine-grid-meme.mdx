@@ -1,0 +1,47 @@
+---
+title: 九宫格表情包制作
+description: 上传一张角色原图，自动生成 3x3 Q 版九宫格贴纸表情包并裁剪发送
+---
+
+<Callout type="info" title="免费接口">
+官方给 Eridanus 用户准备了几个免费接口，里面也包括 `stable diffusion` 哦~  
+去 QQ 群 `1050663831` 就能领  
+网关在 `http://api.apollodorus.xyz/`
+</Callout>
+
+群里天天斗图是不是快掏空库存了？试试这个功能吧~
+
+只要丢给我一张角色原图，我就能把角色提炼成 Q 版萌系画风，一口气画出一整套 3x3 九宫格贴纸表情包，后台还会自动把它们切开，变成 9 张独立的小表情一张张发出来呢
+
+核心代码在：`run/ai_generated_art/gptimage2_meme_generator.py`  
+配置文件在：`run/ai_generated_art/config.yaml` 的 `gptimage2` 区块
+
+## 指令
+
+- `/制作表情包` 或 `/表情包制作`
+  - 示例：直接在群里发 `/制作表情包`
+  - 我会先回你一句：“`请发送一张图片作为表情包的参考角色图片（发送 /end 退出）：`”
+  - 接着你发一张带角色形象的图，系统就会套上 Q 版模板画出一张 3x3 九宫格总图，并在后台切图，把 9 张裁好的独立表情包依次丢进群里~
+- `/end`
+  - 做到一半突然不想做了？发一个 `/end` 就能随时退出来
+
+## 核心配置片段一览（`run/ai_generated_art/config.yaml`）
+
+```yaml
+gptimage2:
+  base_url: "http://api.apollodorus.xyz/v1"
+  apikey: "your_gptimage_key"
+  model: "gpt-image-2.5-flare"
+  # 表情包画风参考模板路径（内含 9 种经典 Q 版情绪构图）：
+  sticker_style_ref: "data/system/sticker_template_3x3.png"
+  # 表情包生成分辨率（推荐 1K 或 2K，2K 切出来的单张表情更清晰精美）：
+  sticker_resolution: "1K"
+  max_retry: 5
+```
+
+## 如果你想修改，应该改哪里？
+
+- **切出来的单个表情包觉得有点糊？**
+  - 把 `sticker_resolution` 从 `"1K"` 改成 `"2K"`，母图分辨率翻倍之后，切出来的每张小表情边缘和文字都会清楚很多~
+- **想换成自己定制的一套表情神态模板？**
+  - 把 `sticker_style_ref` 指向的图片换掉就行，只要是一张规规矩矩排好的九宫格参考图，大模型就会照着新模板的神态去迁移合成啦

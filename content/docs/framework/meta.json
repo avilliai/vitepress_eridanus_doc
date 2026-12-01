@@ -1,0 +1,14 @@
+{
+  "title": "框架开发",
+  "pages": [
+    "index",
+    "structure",
+    "config",
+    "lifecycle",
+    "messages-events",
+    "function-calling",
+    "first-plugin",
+    "comfyui-practice",
+    "common"
+  ]
+}

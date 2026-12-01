@@ -1,0 +1,84 @@
+---
+title: CLI 自动化终端助手（cli_bridge）
+description: 通过群聊或私聊远程调用 Codex CLI、Claude Code 等本地命令行编程助手
+---
+
+谁说我只会陪聊划水的？真遇到写代码、修 Bug、查服务器状态这种硬核活，我一样能帮你戳宿主机终端搞定~
+
+CLI Bridge 可以让有权限的用户，直接在群聊或者私聊里调用宿主机上装好的代码智能体命令行工具（比如 Codex CLI、Claude Code 这些）
+
+最近这次重构还给它加上了 **多轮持久化会话管理（Session Manager）**、**前台即时任务中止**、**Eridanus 插件开发规范注入** 还有 **长文本合并转发降级保护**，用起来顺手多了！
+
+核心代码在：`run/cli_bridge/`  
+配置文件在：`run/cli_bridge/config.yaml`
+
+---
+
+## 指令交互体系
+
+插件会同时盯着群聊和私聊消息，支持好几种玩法：
+
+### 1. 发起任务与连续多轮对话
+
+格式：`/<provider> <需求/代码>`
+
+- 示例：`/codex 帮我写一个定时清理 temp 目录的 Python 脚本`
+- 示例：`/codex 把刚才脚本里的删除逻辑改成安全移动到回收站`（**会直接接着上一轮的会话记忆往下改！**）
+- 示例：`/claude 检查当前系统的内存与网络负载`
+
+### 2. 会话管理与状态控制指令
+
+| 指令 | 示例 | 作用说明 |
+| :--- | :--- | :--- |
+| `reset` / `new` | `/codex reset` 或 `/codex new` | 清空当前群/私聊会话的历史记忆，开启全新会话 |
+| `stop` | `/codex stop` | **即时强制中止**当前正在后台运行的任务进程 |
+| `status` | `/codex status` | 查询当前用户的持久化 Session ID 及任务运行状态 |
+| `help` | `/codex help` | 弹出 CLI 助手的完整使用指引 |
+
+---
+
+## 核心设计特性
+
+### 1. 多轮上下文隔离与会话持久化
+
+- 会话按 `session_key = f"{user_id}:{group_id}:{provider}"` 严格隔离开，谁的归谁，不会串台
+- 连续发过来的请求会自动绑上对应 CLI 的 Session ID（存在 `data/cli_bridge_sessions.json` 里），改起代码来就跟在 IDE 里和 Agent 搭档一样顺畅
+
+### 2. 自动注入 Eridanus 插件开发铁律
+
+如果你用 `/codex` 让我帮你写机器人插件功能，系统会自动在 Prompt 尾巴上贴好 **Eridanus 架构规范提示**：
+
+- 严格遵守 `run/<plugin_name>/__init__.py` 目录结构
+- 写清楚 `dynamic_imports` 和 `function_declarations` 声明
+- 固定好参数签名 `async def func(bot, event, config, ...)`
+- 加上权限判断规范和无语法错误检查
+
+这样吐出来的代码拿过来就能直接跑，省得你再返工啦~
+
+### 3. 合并转发与防刷屏降级
+
+终端吐出来的日志动不动就几千字，系统会自动按 1200 字符切块，优先用 QQ 合并转发节点（Forward Node）发出去；万一当前环境不支持合并转发，就会平滑降级成最多 5 段分段消息，免得把群里刷得没法看
+
+---
+
+## 核心配置片段一览（`run/cli_bridge/config.yaml`）
+
+```yaml
+enable: true                   # 插件总开关
+permission_level: 10           # 最低权限要求（默认为 10 级关注者，保护系统安全）
+timeout: 300                   # 进程最大执行超时时间（秒）
+max_output_length: 6000        # 单次输出最大截断长度
+auto_fallback_on_resume_error: true # 当多轮会话恢复失败时自动降级开辟新会话
+
+commands:                      # 映射的系统底层可执行命令
+  codex: "codex exec --yolo"   # 对应的 Codex CLI 启动指令
+  claude: "claude -p"          # 对应的 Claude Code 启动指令
+```
+
+## 如果你想做什么，应该改哪里？
+
+- **怕群友手欠乱敲指令把服务器玩坏？**
+  - 把 `permission_level` 直接拉高到 `1000`！这样就只有最高权限的 Master 本人能通过机器人戳终端，安全感拉满
+- **想接点别的命令行工具进来玩？**
+  - 在 `commands` 字典里加一条新的映射就行（比如加个 `python: "python -c"`），不过前提是那个工具已经在系统环境变量 `PATH` 里能直接跑起来哦
+- **AI 动态调用支持**：这个插件还在 `__init__.py` 里注册了 `run_cli_tool` 工具声明，只要开着 CoreReply 的 Function Calling，大模型自己觉得需要的时候也能主动喊这个终端工具来帮忙排错呢

@@ -1,0 +1,48 @@
+---
+title: Live2D 桌宠与网页形象
+description: 配置 Live2D 桌面悬浮桌宠与网页互动视窗、自定义模型与口型同步
+---
+
+这个插件能让我真的拥有 Live2D 二次元形象哦~ 不光能在 Windows/Linux 桌面上当个透明悬浮桌宠陪着你，还能直接在浏览器里打开专属的 Live2D 网页互动窗口，一边对口型一边跟你聊天呢
+
+核心代码在：`run/live2d/main.py`  
+配置文件在：`run/live2d/config.yaml`
+
+## 控制指令
+
+- `/live2d on`：在群里或者私聊发送，立刻保存配置并把桌面 Electron 桌宠拉起来
+- `/live2d off`：关掉并退出桌面桌宠悬浮窗
+- `/live2d status`：查一下当前 Live2D 服务的运行状态（开没开、现在加载的是哪个模型之类的）
+
+*(注：这几条指令都有权限卡着，默认只有 Master 能用，或者看 `master_only` 怎么配)*
+
+## 核心配置片段一览（`run/live2d/config.yaml`）
+
+```yaml
+enable: false                  # 桌面桌宠总开关（默认关闭，群内发送 /live2d on 会将其写入为 true）
+webui_enable: true             # 网页版桌宠开关！开启后可通过浏览器直接访问
+webui_password: "eridanus"     # 网页聊天访问凭据
+master_only: true              # 纯桌宠模式是否仅限 Master 使用
+
+model_path: "data/yumi"        # 自定义模型文件夹路径（优先生效，留空则回退到内置模型）
+model: "hiyori_pro_en"         # 内置备用模型（位于 desktop/models/ 下）
+
+auto_install: true             # 首次启动若缺少 node_modules 则自动运行 npm install
+electron_mirror: "https://registry.npmmirror.com/-/binary/electron/" # 国内加速镜像
+npm_registry: "https://registry.npmmirror.com/"
+
+lip_sync_parameter_ids:         # Live2D 口型开合绑定参数
+  - "ParamMouthOpenY"
+
+chat:
+  enable: true                 # 桌宠是否接入对话后端，实现直接打字或语音交互
+```
+
+## 如果你想做什么，应该改哪里？
+
+- **懒得装桌面客户端，只想在浏览器里看 Live2D？**
+  - 保持 `webui_enable: true`，直接在浏览器里打开 `http://127.0.0.1:5007/live2dchat`（端口和 WebUI 一致），就能在网页里看见我啦~
+- **想换成你自己喜欢的 Live2D 角色模型？**
+  - 把解压好的模型文件夹丢进 `data/` 下面，再去 `model_path` 里填上对应的相对路径（比如 `"data/my_live2d_model"`），重启桌宠就会自动换上新皮套咯
+- **第一次启动下载 Electron 卡住半天不动？**
+  - 检查一下 `electron_mirror` 和 `npm_registry` 是不是还保持着 npmmirror 镜像源，国内网络环境下有镜像源才会拉得顺畅些

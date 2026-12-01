@@ -1,0 +1,41 @@
+---
+title: 海量表情包制作
+description: 对接 meme-generator 图像生成服务，用上百种经典模板制作动态或静态表情包
+---
+
+<Callout type="info" title="处理已有媒体">
+变速、倒放、拆帧、切图、合成和视频转 GIF 请看[表情包工具箱](/docs/configuration/entertainment/meme-toolbox)，无需 meme-generator；本页主要讲模板制作~
+</Callout>
+
+斗图这件事我可从来没怂过，想要什么梗图直接喊我就好~
+
+这个插件对接了开源社区超火的 `meme-generator` 图像生成服务，内置上百种经典表情包模板（摸摸头、吃掉、拍拍、鲁迅说、恐慌、打靶之类的全都有），把群友头像和文字往里一套，一秒就能生成动态 GIF 或者静态恶搞图
+
+- **核心代码**：`run/meme_generate/meme_generate.py`
+- **配置文件**：`run/meme_generate/config.yaml`
+
+## 交互指令
+
+- `meme列表`
+  - 示例：直接在群里发 `meme列表`
+  - 返回当前已经加载的所有可用表情包关键词列表，足足有好几百个
+- **具体表情包制作触发**：
+  - 发送 表情名称 + @目标群友 或附带文字就行：
+  - 示例：`摸 @某群友`（生成经典的摸头 GIF 动图）
+  - 示例：`吃 @某群友`（生成一口吞下群友头像的恶搞表情）
+  - 示例：`拍 @某群友`（生成拍打群友头像的表情）
+  - 示例：`鲁迅说 学医救不了二次元`（生成鲁迅名言大字报风格表情）
+
+## 核心配置片段一览（`run/meme_generate/config.yaml`）
+
+```yaml
+pic_path: "./data/pictures/meme_cache/" # 表情包生成缓存目录
+meme_generate:
+  # meme-generator 服务的 API 地址（请先在本地或服务器启动该后端服务）
+  host: "http://127.0.0.1:2233/memes/"
+```
+
+## 如果你想修改，应该改哪里？
+
+- **发了表情指令却提示无法连接或者超时？**
+  - 先检查 `meme_generate.host` 的地址对不对！这个功能依赖单独跑起来的 `meme-generator` Python 图像服务（默认端口 2233），记得先确认后台服务已经启动哦

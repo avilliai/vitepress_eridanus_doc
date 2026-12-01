@@ -1,0 +1,119 @@
+---
+title: Windows 环境部署
+description: 在 Windows 10/11 或 Windows Server 上通过整合包或源码部署 Eridanus
+---
+
+Windows 上推荐用整合包直接跑，省去配 Python 环境和编译依赖的麻烦；要自己改代码或写插件的话，用 Git 拉源码部署更方便。
+
+<Callout type="info" title="挂机说明">
+机器人需要保持后台运行才能收发消息。如果要 24 小时在线，建议放在云服务器或挂机宝上，2 核 2G 内存就够用了。系统需为 **Windows 10 及以上** 或 **Windows Server 2019 及以上**。
+</Callout>
+
+## 方式一：使用 Windows 整合包
+
+整合包内置了 Python 环境、Git 和全部依赖。
+
+### 1. 下载并解压
+
+1. 去 [Eridanus GitHub Releases](https://github.com/avilliai/Eridanus/releases) 下载最新的 Windows 整合包（也可以在交流群 `913122269` 或 `1050663831` 的群文件里找）。
+2. 解压到纯英文、无空格的路径，例如 `D:\Eridanus\`。
+
+<Callout type="warn" title="注意路径">
+不要解压到包含中文或空格的目录（比如桌面或 `D:\新建文件夹\`），部分依赖库会因此报错。
+</Callout>
+
+### 2. 运行引导程序
+
+双击运行 `部署引导程序.exe`，完成后根目录会生成 `Eridanus` 文件夹，里面有 `启动脚本.bat`。
+
+### 3. 配置协议端（以 SnowLuma 为例）
+
+<Callout type="warn" title="协议端现状">
+目前 SnowLuma、NapCat、LLOneBot 等已陆续停更或删库。如果找不到现成安装包，可以改用 [Nadir](https://nadir-docs.vercel.app) 或直接看 [qsign 签名服务](/docs/getting-started/qsign) 搭配 Yogurt 部署。
+</Callout>
+
+如果你手头有 SnowLuma 或 NapCat：
+
+1. 解压 SnowLuma，目录结构如下：
+
+![snowluma目录结构](/onebot/img.png)
+
+2. 双击 `launcher.bat`，控制台会打印初始 WebUI 账号密码（注意 `password=` 后面的字符串）：
+
+```log
+[WebUI] initial credentials: user=admin password=470e5ed82a261b32
+[WebUI] listening http://127.0.0.1:5099
+```
+
+3. 浏览器打开 `http://127.0.0.1:5099` 登录 SnowLuma WebUI：
+
+![snowluma webui](/onebot/img_1.png)
+
+4. 点 `进程注入` -> `加载`：
+
+![进程注入](/onebot/img_3.png)
+
+5. 点左侧 `节点配置`（没刷出来就刷新一下页面）：
+
+![节点配置](/onebot/img_4.png)
+
+6. 找到 `ws服务端` 点编辑，按下面填：
+
+![ws服务端配置](/onebot/img_5.png)
+
+- 勾选 **启用**
+- 端口填 **3001**
+- 路径填 **/**
+- 鉴权 Token 删掉留空
+- 点 **保存修改**
+
+<Callout type="warn" title="公网安全">
+如果协议端端口暴露在公网，务必设置 Token，并把 `run/common_config/basic_config.yaml` 里的 `ws_link` 改成 `ws://127.0.0.1:3001?token=你的token`。本机跑的话留空即可。
+</Callout>
+
+### 4. 启动 Eridanus
+
+确认协议端已登录 QQ 并开启 3001 端口后，双击 `启动脚本.bat`。
+
+看到控制台输出 `Connected to websocket` 后，浏览器打开 `http://127.0.0.1:5007` 即可进入 WebUI 后台（默认账号密码都是 `eridanus`）。
+
+下一步可以去看 [CoreReply 对话配置](/docs/configuration/ai-chat/core-reply)。
+
+---
+
+## 方式二：Git 源码部署
+
+### 1. 准备运行环境
+
+- **VC++ 运行库**：精简版系统或云服务器必须装 [VC_redist.x64.exe](https://aka.ms/vs/17/release/vc_redist.x64.exe)。
+- **Python 3.10 ~ 3.12**：推荐 **Python 3.11**，安装时勾选 `Add Python to PATH`。
+- **Node.js**：部分链接解析插件需要（`node -v` 可用即可）。
+- **FFmpeg**：语音和音视频处理需要，可用 `winget install Gyan.FFmpeg` 安装。
+- **Git for Windows**：用于拉代码和后续更新。
+
+### 2. 拉取代码并装依赖
+
+打开 PowerShell：
+
+```powershell
+git clone --depth 1 https://github.com/avilliai/Eridanus.git
+cd Eridanus
+
+python -m venv .venv
+.\.venv\Scripts\activate
+
+python -m pip install --upgrade pip
+pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
+```
+
+### 3. 修改配置并运行
+
+用编辑器打开 `run/common_config/basic_config.yaml`：
+- 把 `master.id` 改成你自己的 QQ 号
+- 确认 `adapter.ws_client.ws_link` 为 `"ws://127.0.0.1:3001"`
+
+然后启动：
+
+```powershell
+python main.py
+```

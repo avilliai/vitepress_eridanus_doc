@@ -1,0 +1,11 @@
+{
+  "title": "SDK 开发",
+  "pages": [
+    "index",
+    "bot",
+    "events",
+    "message-chain",
+    "components",
+    "first-feature"
+  ]
+}

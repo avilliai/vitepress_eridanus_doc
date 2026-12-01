@@ -1,0 +1,41 @@
+---
+title: 为 Google Cloud 设置结算信息
+description: 在没有实体 Visa 卡的情况下使用虚拟信用卡完成 Google Cloud 结算验证并启用付费层级 API
+---
+
+本教程说明如何在没有实体 Visa 卡的情况下完成 Google Cloud 结算信息绑定，以获取 300 美元试用赠金并解锁 Project 对应的付费层级 API 调用能力。
+
+## 准备虚拟信用卡
+
+购买一张一次性验证用虚拟信用卡（通常费用在几元人民币左右，支持微信或支付宝）。可从以下虚拟卡平台中任选其一：
+
+- [nikoers.com](https://nikoers.com/)
+- [chatgptcard.xyz](https://chatgptcard.xyz/)
+- [www.holy-card.com](https://www.holy-card.com/)
+- [shop.bmoplus.com](https://shop.bmoplus.com/)
+
+![虚拟信用卡激活信息](/google_cloud/img1.png)
+
+激活后页面会显示卡号、有效期、CVV 以及账单地址等信息，后续填写结算资料时会用到。
+
+## 填写结算信息
+
+在 Google Cloud 控制台进入结算设置页面（界面上也可能显示为「关联结算账号」，作用相同）：
+
+![关联结算账号入口](/google_cloud/img.png)
+
+根据虚拟卡提供的地址，生成或补全对应的个人信息。
+
+<Callout type="warn">
+信用卡账单地址必须与填写的住址信息保持一致，否则可能无法通过风控验证。
+</Callout>
+
+![填写账单地址信息](/google_cloud/img2.png)
+
+接着填写虚拟信用卡激活后页面显示的卡号、有效期与安全码等信息：
+
+![填写虚拟信用卡信息](/google_cloud/img3.png)
+
+完成验证后，对应 Project 下的 API Key 将获得调用付费层级模型的能力。如需查看或复制当前项目的 API Key，可在控制台对应页面中找到：
+
+![查看项目 API Key](/google_cloud/img4.png)

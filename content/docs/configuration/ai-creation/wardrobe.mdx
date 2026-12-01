@@ -1,0 +1,71 @@
+---
+title: 衣橱系统与人设锚点（Wardrobe）
+description: 统一管理 Bot 外貌特征、画风 LoRA 锚点与 72 套预设服饰联动
+---
+
+衣橱系统就是我的**全局视觉和穿搭衣柜**啦~ 它把我的外貌特征、固定画风、LoRA 权重还有每天的穿搭统一收在一块管，省得你在好几个插件配置里来回复制黏贴一长串英文 Prompt
+
+- **核心源码**：`run/wardrobe/wardrobe_manager.py`、`run/wardrobe/sd_prompt.py`
+- **配置文件**：`run/wardrobe/config.yaml`
+
+---
+
+## 跨模块联动机制
+
+把衣橱配好之后，下面这几个模块都会自动来读同一份人设和当前穿搭：
+
+1. **AI 对话（CoreReply）**：
+   - `run/core_reply/service/prompt_builder.py` 会把我今天穿什么衣服塞进系统上下文里，这样聊天的时候我就知道自己穿了啥，还能自己调 **`call_change_outfit`** 工具换衣服呢~
+2. **ComfyUI / SD / GPTImage2 绘图**：
+   - **ComfyUI / SD**：只要 `is_about_bot=True`（或者触发自拍、空间配图），就会自动把 `character_anchor` + 当前 `current_outfit_tags` + `art_anchor` 拼在一起，顺便把 `art_anchor` 里的 `<lora:name:strength>` 剥出来接成 ComfyUI 的 `LoraLoader` 链式节点
+   - **GPTImage2**：用 `gptimage2` 画我本尊（包括 `text2img` 和 QQ 空间配图）的时候，会自动结合 `bot_oc` 设定图和衣橱当前穿搭描述来重绘
+3. **QQ 空间自动冲浪**：
+   - `run/qq_zone/qzone.py` 已经把以前自己那套冗余绘图和人设删掉了，发定时早安/晚安和日常动态的时候统一读衣橱角色锚点，还会看文案场景自己换/恢复合适的穿搭（比如大晚上在卧室自拍就不会傻乎乎还戴着贝雷帽或者穿厚外套啦）
+
+---
+
+## 核心配置结构（`run/wardrobe/config.yaml`）
+
+```yaml
+enabled: true                      # 总开关：true 启用衣橱联动与自动换装；false 仅使用基础锚点
+default_outfit: 默认常服
+current_outfit: 默认常服
+
+# 角色外观基础锚点（发色、瞳色、发型、脸型等固定特征）
+character_anchor: >-
+  1girl, teenager, solo, grey hair, gradient hair, multicolored hair, blue hair,
+  light purple-light blue mixed eyes, (Side swept hair:1.6), ahoge, bangs,
+  middle long hair, (round face:1.2)
+
+# 画风与轻量 LoRA 锚点（支持直接写 <lora:模型名:权重>，ComfyUI 会自动剥离并接入 LoraLoader）
+art_anchor: >-
+  (Rella:1.2), (chen bin:1.3), virtual youtuber, (starshadowmagician:1.2),
+  masterpiece, extremely detailed, lineart, (hand-drawn:1.3), (sketch:1.2),
+  Picasso style, Van Gogh's almond blossoms, <lora:DeniaV1-Nuclear1811-IL:0.3>
+
+# 统一负面提示词
+negative_prompt: >-
+  lowres, bad anatomy, bad hands, text, error, missing fingers, extra digit,
+  fewer digits, cropped, worst quality, low quality, normal quality,
+  jpeg artifacts, signature, watermark, username, blurry, nsfw
+```
+
+### 服饰库（`outfits_v7`）
+
+里面内置了 72 套预设衣服，涵盖日常私服（`daily`）、四季时令（`seasonal`）、居家睡衣（`sleepwear`）、特色装扮（`special`）、运动（`sport`）和节日（`festival`）各种风格。每套衣服都有：
+
+- `name` & `description`：方便 LLM 看懂这身穿搭是什么样
+- `clothing_tags`：纯英文服装 Tag
+- `no_hat`（可选）：室内或者睡衣这种不适合戴帽子的场景标记
+- `full_prompt`：提前拼好的完整参考提示词
+
+---
+
+## 对话换装与常见调整
+
+- **怎么让我换衣服？**
+  - 在群里或者私聊直接跟我说就行（比如“帮我换上白色荷叶边睡裙”、“今天去海边穿泳装吧”），LLM 会自己调 `call_change_outfit` 从衣柜里挑一套或者现场定制一套，然后存进 `current_outfit` 里~
+- **想换掉默认画风或者 LoRA？**
+  - 直接改 `run/wardrobe/config.yaml` 里的 `art_anchor` 就行，ComfyUI、SD 和 QQ 空间配图会同步生效
+- **指令里写了特定衣服，会不会和默认常服打架？**
+  - 不会哒，只要提示词里明确写了睡裙、泳装、礼服、制服、旗袍、卫衣这些特定服装词，`comfyui_drawer` 和 `prompt_optimizer` 就会自动跳过叠加 `current_outfit`，免得两套衣服叠在一起穿模

@@ -1,0 +1,198 @@
+---
+title: 公共工具库与 Util 门面
+description: 使用 framework_common/ToolKits 中的 Util 单例门面类及统一日志、依赖热装与内存监控工具
+---
+
+Eridanus 在 `framework_common/ToolKits/` 中提供了 `Util` 门面类，统一封装了网络请求、图像处理、文件压缩和文本处理能力，同时在 `framework_common/utils/` 下提供了系统日志、依赖热装和内存监控工具。
+
+## 1. `Util` 单例门面类
+
+位于 `framework_common/ToolKits/util.py` 的 `Util` 类采用外观模式（Facade）与单例模式，将文件、图像、网络、文本工具整合为统一入口，各子处理器均采用懒加载（Lazy Property）。
+
+### 源码结构
+
+```python
+# 位于 framework_common/ToolKits/util.py
+
+from typing import Optional
+from .file import FileProcessor
+from .image import ImageProcessor
+from .network import NetworkProcessor
+from .text import TextProcessor
+
+class Util:
+    _instance: Optional["Util"] = None
+
+    def __new__(cls):
+        """单例模式保证全局只存在一份门面对象"""
+        if cls._instance is None:
+            cls._instance = super().__new__(cls)
+            cls._instance._init_fields()
+        return cls._instance
+
+    @classmethod
+    def get_instance(cls) -> "Util":
+        return cls()
+
+    @property
+    def network(self) -> NetworkProcessor:
+        """网络与 HTTP 相关工具"""
+        if self._network is None:
+            self._network = NetworkProcessor()
+        return self._network
+
+    @property
+    def image(self) -> ImageProcessor:
+        """图像编解码与转换工具"""
+        if self._image is None:
+            self._image = ImageProcessor()
+        return self._image
+
+    @property
+    def file(self) -> FileProcessor:
+        """文件处理、压缩与音频拼接工具"""
+        if self._file is None:
+            self._file = FileProcessor()
+        return self._file
+
+    @property
+    def text(self) -> TextProcessor:
+        """文本随机串生成与多源翻译工具"""
+        if self._text is None:
+            self._text = TextProcessor()
+        return self._text
+```
+
+### 获取实例
+
+```python
+from framework_common.ToolKits.util import Util
+
+util = Util() # 直接实例化即可获取全局单例
+```
+
+## 2. 四大子处理器 API
+
+### `util.network`：网络请求与下载（`NetworkProcessor`）
+
+封装了基于 `httpx` 的异步 HTTP 客户端，内置 UA 池与代理支持：
+
+- `util.network.random_headers() -> dict`：随机生成仿 Chrome/Firefox/Safari 的 User-Agent 请求头。
+- 快捷请求方法：
+  - `await util.network.get(url, params=None, headers=None, cookies=None)`
+  - `await util.network.post(url, data=None, files=None, headers=None)`
+  - `await util.network.post_json(url, json=None, headers=None)`
+- `await util.network.download_file(url, path, proxy=None) -> str`：异步流式下载文件，支持 Socks5/HTTP 代理，返回本地保存绝对路径。
+
+```python
+# 1. 抓取带随机 UA 的网页 JSON
+headers = util.network.random_headers()
+res = await util.network.get("https://api.example.com/data", headers=headers)
+data = res.json()
+
+# 2. 异步下载远程大文件并带本地代理
+save_path = await util.network.download_file(
+    url="https://example.com/sound.mp3",
+    path="data/cache/sound.mp3",
+    proxy="http://127.0.0.1:7890"
+)
+```
+
+### `util.image`：图像处理与转换（`ImageProcessor`）
+
+- `await util.image.Image2Base64(url) -> str`：支持传入网络 URL、本地路径或 Data URI，自动下载并编码为 Base64 字符串。
+- `await util.image.download_img(url, path=None, gray_layer=False, proxy=None, headers=None) -> str`：下载图片并保存至目标路径；当 `gray_layer=True` 时，通过 Pillow 将图片转为灰度/黑白处理。
+
+```python
+# 将群友发的图片转为 base64 喂给视觉模型：
+img_base64 = await util.image.Image2Base64(event.get("image")[0]["url"])
+
+# 下载壁纸到本地：
+local_img = await util.image.download_img(
+    url="https://img.example.com/banner.jpg",
+    path="data/banner.jpg"
+)
+```
+
+### `util.file`：文件压缩与音视频合并（`FileProcessor`）
+
+- `util.file.sanitize_filename(name, replacement="_") -> str`：剔除并替换 Windows/Linux 路径中的非法字符（`\ / : * ? " < > |`）。
+- `util.file.compress_files(sources, output_dir, zip_name="archive.zip")`：将单个文件或多个目录打包为标准 ZIP 归档。
+- `util.file.compress_files_with_pwd(sources, output_dir, zip_name, password)`：使用 `pyzipper` 与 AES-256 加密打包 ZIP。
+- `util.file.merge_audio_files(audio_files: list, output_file: str) -> str`：基于 `pydub` 合并音频文件列表（支持 `.wav`、`.mp3`、`.flac` 跨格式拼接）。
+- `await util.file.encrypt_pdf_file(input_path, output_path, password)`：异步为 PDF 文档设置保护密码。
+
+```python
+# 1. 安全打包资源并加密
+util.file.compress_files_with_pwd(
+    sources=["data/manga/chapter1", "data/manga/cover.jpg"],
+    output_dir="data/output",
+    zip_name="secret_package.zip",
+    password="eridanus_yucca"
+)
+
+# 2. 拼接两段语音并发送
+merged_wav = util.file.merge_audio_files(
+    audio_files=["voice1.wav", "voice2.wav"],
+    output_file="data/combined.wav"
+)
+await bot.send(event, Record(file=merged_wav))
+```
+
+### `util.text`：随机字符与多源翻译（`TextProcessor`）
+
+- `util.text.generate_random_str(length: int = 6) -> str`：生成指定长度的字母数字随机串。
+- `await util.text.translate(text, mode="ZH_CN2JA") -> str`：多源容灾翻译，优先使用高速 API，遇限流时自动切换备用节点。
+
+```python
+# 1. 生成一次性临时任务 ID
+task_id = util.text.generate_random_str(8) # 例如 "a9Xk2L1m"
+
+# 2. 将用户描述翻译为日文用于画图
+jp_prompt = await util.text.translate("银发双马尾猫娘少女在星空下微笑", mode="ZH_CN2JA")
+```
+
+## 3. 框架基础设施工具
+
+`framework_common/utils/` 下提供了以下系统级工具：
+
+### 统一日志：`system_logger`
+
+插件中应避免直接使用 `print()`，改用 `get_logger` 获取带时间戳、等级标签和按日自动切片的日志器：
+
+```python
+from framework_common.utils.system_logger import get_logger
+
+logger = get_logger("MyPlugin")
+
+logger.info("常规运行日志信息喵~")
+logger.warning("这是一条警告日志！")
+logger.error("发生未捕获异常！", exc_info=True)  # 自动输出完整报错堆栈
+```
+
+### 依赖静默安装：`install_and_import`
+
+当插件依赖第三方库且不希望要求用户手动 `pip install` 时使用：
+
+```python
+from framework_common.utils.install_and_import import install_and_import
+
+# 若检测到未安装，会自动调用国内阿里云镜像源静默安装并动态导入返回
+cloudscraper = install_and_import("cloudscraper")
+```
+
+### 内存监控与回收：`GCTool` 与 `MemoryMonitor`
+
+用于排查长时间挂机或大图渲染后的内存占用情况并触发回收：
+
+```python
+from framework_common.utils.GCTool import force_garbage_collect
+from framework_common.utils.MemoryMonitor import get_current_memory_mb
+
+# 实时查询当前 Python 进程物理内存占用 (MB)
+current_mem = get_current_memory_mb()
+logger.info(f"当前内存占用: {current_mem:.2f} MB")
+
+# 在生成完大图或批量任务结束后，显式触发全量 GC 回收
+force_garbage_collect()
+```

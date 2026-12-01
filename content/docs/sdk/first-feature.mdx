@@ -1,0 +1,95 @@
+---
+title: 编写你的第一个功能
+description: 综合使用事件监听、消息链与 Bot API 实现抽签、撤回和戳一戳响应
+---
+
+本节通过一个完整示例 `fun_bot.py`，串联前面介绍的事件监听、`MessageChain` 与 `WebSocketBot` API。
+
+## 功能设计
+
+脚本包含以下三个基础功能：
+
+1. **关键词抽签**：收到 `抽签` 或 `今日运势` 时，从签文池随机抽取一条结果并艾特发送者回复。
+2. **戳一戳响应**：当群友在群内戳机器人时，自动艾特发起者并发送提示消息。
+3. **管理员撤回指令**：当 `MASTER_ID` 对应的用户引用某条消息并发送 `撤回` 时，撤回被引用的目标消息。
+
+## 完整代码 (`fun_bot.py`)
+
+```python
+# -*- coding: utf-8 -*-
+import random
+import asyncio
+from developTools.adapters.websocket_adapter import WebSocketBot
+from developTools.event.events import (
+    GroupMessageEvent,
+    PokeNotifyEvent
+)
+from developTools.message.message_chain import MessageChain
+from developTools.message.message_components import Text, At
+
+# 1. 建立正向 WebSocket 客户端连接
+# 请确保你的 SnowLuma / NapCat 协议端开启了正向 ws 且端口匹配
+bot = WebSocketBot(uri="ws://127.0.0.1:3001")
+
+# 管理员 QQ 号
+MASTER_ID = 1840094972
+
+# 签文池
+FORTUNE_LIST = [
+    "大吉：适合推进新项目，诸事顺利。",
+    "中吉：写代码一次通过，测试无异常。",
+    "小吉：日常平稳，适合整理文档与代码重构。",
+    "末吉：注意备份数据，避免误操作。",
+    "大凶：建议暂缓高风险变更，先检查日志。"
+]
+
+# 2. 监听群消息事件
+@bot.on(GroupMessageEvent)
+async def handle_fortune(event: GroupMessageEvent):
+    text = event.pure_text.strip()
+
+    # 抽签功能
+    if text in ["抽签", "今日运势"]:
+        fortune = random.choice(FORTUNE_LIST)
+        reply = MessageChain([
+            At(qq=event.sender.user_id),
+            Text(f"\n【今日签文】\n{fortune}")
+        ])
+        await bot.send(event, reply)
+        bot.logger.info(f"为用户 {event.sender.user_id} 发放了运势签文")
+
+    # 管理员专属撤回指令
+    elif text == "撤回" and event.sender.user_id == MASTER_ID:
+        # 如果引用了某条消息
+        if hasattr(event, "reply") and event.reply:
+            target_mid = event.reply.message_id
+            await bot.delete_msg(target_mid)
+            await bot.send(event, "已撤回目标消息。")
+
+# 3. 监听戳一戳事件
+@bot.on(PokeNotifyEvent)
+async def handle_poke(event: PokeNotifyEvent):
+    # 判断被戳目标是否为 Bot 自身
+    # event.target_id 为被戳者，event.user_id 为发起者
+    if event.target_id == bot.id or event.target_id != event.user_id:
+        poker_qq = event.user_id
+        await bot.send_group_msg(
+            group_id=event.group_id,
+            message=MessageChain([
+                At(qq=poker_qq),
+                Text(" 收到戳一戳。")
+            ])
+        )
+
+# 4. 启动机器人
+if __name__ == "__main__":
+    bot.logger.info("Bot 启动中，等待协议端建立连接...")
+    bot.run()
+```
+
+## 运行与测试
+
+1. 确认 OneBot 协议端已运行并监听在 `ws://127.0.0.1:3001`。
+2. 在终端执行 `python fun_bot.py`。
+3. 在群聊中发送 `抽签` 或 `今日运势`，验证是否收到带艾特的签文回复。
+4. 在群聊中双击机器人头像触发戳一戳，或引用任意消息发送 `撤回` 验证权限与撤回逻辑。

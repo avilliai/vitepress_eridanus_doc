@@ -1,0 +1,151 @@
+---
+title: 统一语音服务系统（TTS v2）
+description: 配置 TTS v2 多引擎语音合成、角色别名映射与 Breeze TTS / GPT-SoVITS
+---
+
+光看文字是不是有点干巴巴的？其实我也可以直接开口念给你听哦~
+
+Eridanus 最新版已经把老掉牙的 `run/ai_voice` 模块彻底清掉了，全部统一升级成了 **`run/tts_v2`（统一语音服务系统）**，把多引擎语音合成、角色别名映射、自然日文翻译还有动态热重载全都揉在了一起
+
+核心代码在：`run/tts_v2/`  
+配置文件在：`run/tts_v2/config.yaml`  
+在 WebUI 里的名字是：`tts_v2.config`
+
+---
+
+## 指令
+
+### 1. 查询可用角色列表
+
+发下面任意一条指令，就能立刻看到当前系统加载好的所有可用音色和快捷别名：
+
+- `可用角色`
+- `语音角色`
+- `/可用角色`
+- `/语音角色`
+
+### 2. 统一通用发音指令：`/<发音人>说<文本>`
+
+只要拿任意合法的发音人（或者它的别名）当开头，就能直接喊我开口念出来：
+
+| 指令格式 | 示例 | 说明 |
+| :--- | :--- | :--- |
+| `/<角色名>说<文本>` | `/natuki说今天天气真好呀` | 默认夏木声线 |
+| `/<角色名>说<文本>` | `/Mari说Sensei，今天也要加油哦！` | 碧蓝档案 伊落玛丽声线 |
+| `/<角色名>说<文本>` | `/米浴说哥哥大人，米浴会努力的！` | 赛马娘 米浴声线 |
+| `/<角色名>说<文本>` | `/MoriCalliope说Sup dead beats` | Hololive 死神声线 |
+| `/<角色名>说<文本>` | `/达尼亚说怎么啦，想我了吗？` | 兼容旧版达尼亚说指令 |
+
+代码会自动把斜杠和“说”字中间的角色名抠出来，匹配到对应的 TTS 后端引擎，合成完直接把语音丢进聊天窗口~
+
+---
+
+## 默认设置
+
+```yaml
+tts: # 全局通用配置
+  default_speaker: "natuki"   # 默认发音人，来自tts engines提供的speaker
+  length_limit: 150           # 最大单次合成字符长度上限（超长自动截断）
+  lang_type: "JP"             # 目标发音语言（JP 会将中文自动翻译为自然日文）
+  api_key: ""                 # 不填也能用
+```
+
+当有人让我调用 `说` 这个函数去念某句话的时候，用的就是这套默认配置啦
+
+## tts engines
+
+`run/tts_v2` 内置了好几套成熟的合成方案，加起来有几百个二次元声线可以挑呢：
+
+### 1. 赛马娘 PrettyDerby（Bert-VITS2 直连引擎）
+
+不用折腾中转，本地直连就行，里面有 9 位人气赛马娘角色：
+
+- `natuki`（夏木 / 默认声线）
+- `米浴`（别名: `rice_shower`）
+- `目白麦昆`（别名: `mejiro_mcqueen`）
+- `真机伶`（别名: `curren_chan`）
+- `待兼福来`（别名: `matikane_fukukitaru`）
+- `待兼诗歌剧`（别名: `matikane_tannhauser`）
+- `爱丽数码`（别名: `agnes_digital`）
+- `优秀素质`（别名: `nice_nature`）
+- `里见光钻`（别名: `satono_diamond`）
+
+### 2. Hololive 虚拟主播（Bert-VITS2 直连引擎）
+
+覆盖全组 51 位 Vtuber 声线，原名和常用缩写都能认：
+
+- **EN 组 / Myth / Council / Advent**：MoriCalliope (`calli`), GawrGura (`gura`), NinomaeInanis (`ina`), TakanashiKiara (`kiara`), AmeliaWatson (`watson`), CeresFauna (`fauna`), OuroKronii (`kronii`), HakosBaelz (`baelz`), NanashiMumei (`mumei`) 等
+- **JP 组**：TokinoSora, SakuraMiko (`miko`), HoshimachiSuisei (`suisei`), MinatoAqua (`aqua`), UsadaPekora (`pekora`), NakiriAyame (`ayame`), HoushouMarine (`marine`), ShirakamiFubuki (`fubuki`), NekomataOkayu (`okayu`), InugamiKorone (`korone`) 等
+- **ID 组**：AyundaRisu, MoonaHoshinova, KureijiOllie, VestiaZeta 等
+
+### 3. 碧蓝档案 Blue Archive（Bert-VITS2 直连引擎）
+
+收录了基沃托斯 95 位学生角色（填 `JP_角色名` 或者直接输角色名都行，大小写不挑）：
+
+- 比如：`Mari` (玛丽), `Arona` (阿洛娜), `Hina` (日奈), `Yuuka` (优香), `Shiroko` (白子), `Aris` (爱丽丝), `Aru` (亚津子/阿露), `Hoshino` (星野), `Koharu` (小春), `Noa` (诺亚), `Saori` (纱织), `Miyako` (宫子), `Miyu` (美游) 等一共 95 位~
+
+### 4. 电棍 OTTO
+
+用活字印刷音源拼出来的，还原度高到离谱，拿来在群里整蛊搞笑特别有节目效果
+
+### 5. GPT-SoVITS
+
+支持接你自己搭的或者代理的 GPT-SoVITS 声音克隆服务，带参考音频切片，情绪复刻得特别准~  
+需要自己填一下配置：
+
+```yaml
+gpt_sovits:
+  api_base: ""  # 填写自建或代理服务地址。例如 http://127.0.0.1:9880
+  api_key: ""   # 留空=直连服务端；非空=经过API鉴权
+  ref_audio_path: output/slicer_opt/output.wav_0009342720_0009558400.wav
+  ref_text: 怎么啊？如果有你在也不放心，那就干脆给我也装个限制器或者炸弹呗。
+  speakers:
+    - 达妮娅
+```
+
+### 6. Apollodorus 云端语音网关 & 本地 VITS
+
+既有统一的云端在线备用通道，也兼容经典的 `VITS-simple-api` 本地服务
+
+### 7. Breeze tts
+
+表现力很强的一套语音合成模型，需要自己部署或者配好接口~
+
+<Callout type="info">
+Eridanus 开发者的网站 `http://api.apollodorus.xyz/` 提供了不少 Breeze tts 接口配额，可以去群 `1050663831` 申请一下~  
+要是自己搭了服务端，把 `connection_mode` 写成 `direct` 再填上 `direct_url` 就能直接连了
+</Callout>
+
+```yaml
+breeze_tts:
+  connection_mode: "gateway"  # 连接模式: "gateway" (走网关需 api_key) 或 "direct" (直连自建服务端无需 api_key)
+  gateway_url: "http://api.apollodorus.xyz"
+  direct_url: ""
+  api_key: ""
+  mode: "breeze_tts"  # 接口模式: "breeze_tts" 或 "openai_speech"  /breeze/tts或/v1/audio/speech
+  auto_generate_instruction: true # 自动生成 instruction 开关: 由 trigger_llm 结合文本与情绪自动生成语气指导语
+  auto_add_audio_tags: false # 自动添加音频表现力标签开关: 由 trigger_llm 自动在台词中适度添加 [叹气]、[轻笑] 等表现力标签
+  default_instruction: "轻柔，温和，慵懒，俏皮"   # 默认配音语气指导语 (当未显式指定且自动生成关闭或失败时使用)
+
+  cfg_scale: 4.0      # 带指导语/声音设计时推荐 4.0，无指导语时自动 1.0
+  voice: "dania"      # 发音人音色标识 (dania / 达妮娅)
+  model: "breeze-tts-2" # 模型名称
+  format: "wav"       # 音频格式: wav / pcm
+  speakers:  # 可用发音人别名列表
+    - 达妮娅
+    - dania
+    - breeze
+    - breeze-tts
+    - breeze-tts-2
+```
+
+---
+
+## 如果你想修改，应该改哪里？
+
+- **怎么和 CoreReply 聊天联动，让我说话自带语音？**
+  - 打开 `run/core_reply/config.yaml`，把 `tts.voice_reply_probability` 设为 `30`（也就是 30% 概率顺带发语音），再选好你喜欢的 `speaker`（比如 `natuki`、`Mari` 这些）。底层是惰性单例加载的，TTS 配置改完不用重启就能实时生效~
+- **觉得说话语速太快或者太拖沓？**
+  - 去调 `gpt_sovits.speed_factor`！数字调大说话就利落轻快，调小就会变得慢悠悠的
+- **不想自动翻译成日语，只想直接念中文？**
+  - 把 `tts.lang_type` 改成 `ZH`，这样就会老老实实照着中文原句念啦

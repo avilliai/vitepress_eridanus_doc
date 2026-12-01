@@ -1,0 +1,57 @@
+---
+title: 经典 AI 对话模式（ai_llm）
+description: 旧版 ai_llm 经典对话模块说明与核心配置参考
+---
+
+<Callout type="error" title="已停止维护提醒">
+我们早就不再给 `ai_llm` 插件做更新支持啦，这个组件过不了多久就会彻底删掉… 如果你现在还在用它，赶紧换去新版 AI 对话（CoreReply）吧，那边好用得多呢~
+</Callout>
+
+这是 Eridanus 早期最老实本分的经典对话核心了
+
+如果你不想要群聊拟真情绪、自动插话或者长程记忆槽位这些花哨东西，只想留一个安安静静一问一答的小助手，或者要多 API Key 自动轮询、把深度思考 CoT 思维链直接打出来看，那这个老模块倒也还算能用
+
+核心代码在：`run/ai_llm/`  
+配置文件在：`run/ai_llm/config.yaml`
+
+<Callout type="info" title="注意生效条件">
+要是你的 `run/core_reply/config.yaml` 里开着 `enable: true`，那对话系统会被 CoreReply 接管哦~ 真想退回经典对话模式的话，记得先把 CoreReply 里的 `enable` 改成 `false`
+</Callout>
+
+## 核心配置片段一览
+
+```yaml
+llm:
+  model: "openai"              # 模型大类：openai、gemini、default（内置模型）
+  chara_file_name: "猫娘.txt"  # 人设文件名，存放于 data/system/chara/ 目录
+  自动清理无效apikey: false
+  retries: 6                   # 请求失败时的自动重试次数
+  stream: true                 # 是否使用流式传输
+  func_calling: false          # 经典模式下的函数调用开关
+
+  openai:                      # 兼容所有 OpenAI 标准接口格式
+    enable_official_sdk: true  # 是否使用官方 SDK（关闭则直接发 HTTP POST）
+    api_keys:                  # 支持配置多个 API Key 轮流调用
+      - "sk-xxxxxxxxxxxxxxxxxxxxxxxx"
+    model: "deepseek-reasoner" # 可选用 deepseek-chat、gpt-4o 等
+    quest_url: "https://api.deepseek.com" # 填入 base_url
+    temperature: 1.0
+    max_tokens: 2048
+    CoT: true                  # 是否在消息中直接展示模型思考过程（思维链）
+
+  prefix:                      # 触发前缀，留空则支持 @ 触发
+    - ""
+
+core:
+  ai_reply_group: true         # 是否开启群聊回复
+  ai_reply_private: true       # 是否开启私聊回复
+```
+
+## 如果你想做什么，应该改哪里？
+
+- **想用 DeepSeek R1 这种推理大模型看它的解题思考？**
+  - 把 `openai.model` 改成 `"deepseek-reasoner"`，`quest_url` 填 `"https://api.deepseek.com"`，再把 `openai.CoT` 设为 `true`，推理过程就会完整带出来给你看啦
+- **有好几个 API Key 怕单号被限流？**
+  - 在 `openai.api_keys` 列表里一行一个多塞几个 Key，发请求的时候系统会自己轮询和做健康检查的
+- **想靠特定前缀触发，不想随便被人艾特到？**
+  - 在 `llm.prefix` 列表里填上你的专属前缀就行，比如 `["/ai", "提问"]`

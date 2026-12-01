@@ -1,0 +1,59 @@
+---
+title: SDK 快速开始
+description: 使用轻量异步 SDK developTools 快速搭建 OneBot v11 机器人应用
+---
+
+如果不需要 Eridanus 完整框架中的 AI 对话、绘图工具和插件系统，可以直接使用从中抽离出来的轻量级通信基座与事件总线——`developTools` SDK。
+
+通过 SDK，你可以基于纯异步接口和少量依赖，快速搭建一个 OneBot v11 机器人应用。
+
+## 为什么选择 developTools
+
+1. **轻量异步**：基于 `asyncio`、`websockets` 和 `pydantic` 构建，依赖少、启动快，在低配 VPS 上也能稳定运行。
+2. **完整 OneBot v11 支持**：兼容 [SnowLuma](https://snowluma.github.io/zh/)、NapCat、LLOneBot 等支持正向 WebSocket 的协议端。
+3. **强类型事件总线 (`EventBus`)**：`GroupMessageEvent`、`PrivateMessageEvent`、`PokeNotifyEvent` 等事件均为结构化 Pydantic 模型，具备完整的类型提示与 IDE 自动补全。
+4. **消息链 (`MessageChain`)**：无需手动拼接 CQ 码，直接使用 `MessageChain([At(...), Text(...), Image(...)])` 组合图文消息。
+5. **兼容框架语法**：SDK 的事件监听与消息构建语法与 Eridanus 插件体系一致，后续可平滑迁移到 `run/` 目录作为正式插件。
+
+## 快速体验脚本
+
+创建一个名为 `quick_bot.py` 的文件：
+
+```python
+import asyncio
+from developTools.adapters.websocket_adapter import WebSocketBot
+from developTools.event.events import GroupMessageEvent
+from developTools.message.message_chain import MessageChain
+from developTools.message.message_components import Text, At
+
+# 1. 连接协议端正向 WebSocket
+bot = WebSocketBot(uri="ws://127.0.0.1:3001")
+
+# 2. 注册群消息监听器
+@bot.on(GroupMessageEvent)
+async def handle_group_msg(event: GroupMessageEvent):
+    # 提取纯文本内容
+    text = event.pure_text.strip()
+
+    if text == "ping":
+        # 组装一条艾特回复消息链
+        reply = MessageChain([
+            At(qq=event.sender.user_id),
+            Text(" pong! SDK 运行正常。")
+        ])
+        await bot.send(event, reply)
+
+# 3. 阻塞运行
+if __name__ == "__main__":
+    bot.run()
+```
+
+在终端运行 `python quick_bot.py`，然后在机器人所在的群里发送 `ping`，机器人就会艾特你并回复 `pong!`。
+
+## 下一步
+
+- [Bot 核心对象与 API](/docs/sdk/bot)：查看 `WebSocketBot` 的初始化参数与常用 API。
+- [事件系统与模型](/docs/sdk/events)：了解各类消息、通知、请求与元事件的数据结构。
+- [消息链与构建](/docs/sdk/message-chain)：学习如何解析与组合富文本消息。
+- [消息组件全解](/docs/sdk/components)：查看文本、艾特、图片、语音、回复、合并转发等组件用法。
+- [编写第一个功能](/docs/sdk/first-feature)：通过完整示例掌握抽签、撤回和戳一戳处理。

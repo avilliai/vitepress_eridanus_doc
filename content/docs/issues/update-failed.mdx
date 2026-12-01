@@ -1,0 +1,47 @@
+---
+title: 更新失败与依赖排查
+description: 解决 Git 无法连接上游服务器、镜像源版本滞后及更新后缺少依赖的问题
+---
+
+## 无法连接 Git 服务器
+
+### 原因
+
+由于 GitHub 服务器位于境外，直连拉取更新时经常出现超时或连接重置。
+
+### 解决方案
+
+为 Git 配置本地代理。以 Windows 整合包为例，在 `environments\MinGit\cmd` 目录下打开终端，执行以下命令（将 `{http代理端口}` 替换为实际代理端口）：
+
+```cmd
+git config --global http.proxy http://127.0.0.1:{http代理端口}
+git config --global https.proxy http://127.0.0.1:{http代理端口}
+```
+
+例如代理端口为 `10809` 时：
+
+```cmd
+git config --global http.proxy http://127.0.0.1:10809
+git config --global https.proxy http://127.0.0.1:10809
+```
+
+## 提示 `Already up-to-date` 但仍为旧版本
+
+部分第三方镜像或加速更新源存在同步延迟。这些更新源并非由 Eridanus 项目官方维护，与 `github.com` 主仓库的同步进度取决于对应镜像站点的维护情况。
+
+## 更新后常见启动与依赖报错
+
+### 1. `ModuleNotFoundError: No module named 'colorlog'`
+
+- **原因**：框架新增了彩色日志依赖 `colorlog`，更新代码后若未同步安装依赖则会报错。
+- **解决方案**：在项目根目录打开终端，使用对应的 Python 环境安装缺失依赖：
+
+```bash
+pip install colorlog
+```
+
+或者直接重新运行根目录下的 `更新.bat`，脚本会自动检查并补全所需依赖。
+
+### 2. 双击运行闪退或提示未更新
+
+优先双击根目录下的 `更新.bat`。无需手动执行 `git pull`，脚本会自动拉取最新代码并同步依赖环境。

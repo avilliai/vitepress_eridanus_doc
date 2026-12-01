@@ -1,0 +1,126 @@
+---
+title: ComfyUI 接入实战
+description: 将 ComfyUI 节点工作流导出为 API 格式并通过 Eridanus 插件动态注入参数与生图回传
+---
+
+ComfyUI 支持通过 API 格式的工作流 JSON 驱动任意节点组合（如 ControlNet、FLUX、LoRA 叠加等）。本节介绍如何将 ComfyUI 节点图导出为 API 文件，并在 Eridanus 插件中动态注入参数并回传生成结果。
+
+## 核心接入流程
+
+1. **导出 API 工作流**：在 ComfyUI 界面将节点图导出为纯 JSON API 描述文件。
+2. **参数变量化**：将提示词、随机种子、长宽尺寸转换为 Python 可动态注入的字段。
+3. **接口调用与回传**：通过 HTTP 提交任务并轮询历史记录，获取生成图片后回传群聊。
+
+## 第一步：导出 API 工作流
+
+在 ComfyUI 网页界面中：
+
+1. 打开设置面板，开启 **Enable Dev mode Options（启用开发者模式选项）**。
+2. 控制面板会出现 **Save (API Format)（保存为 API 格式）** 按钮。
+3. 点击导出，得到节点字典结构的 `.json` 文件。
+
+示例节点片段如下：
+
+```json
+{
+  "3": {
+    "inputs": {
+      "seed": 156680208700286,
+      "steps": 20,
+      "cfg": 8,
+      "sampler_name": "euler",
+      "scheduler": "normal",
+      "denoise": 1,
+      "model": ["4", 0],
+      "positive": ["6", 0],
+      "negative": ["7", 0],
+      "latent_image": ["5", 0]
+    },
+    "class_type": "KSampler"
+  },
+  "6": {
+    "inputs": {
+      "text": "1girl, solo, anime, masterpiece, best quality",
+      "clip": ["4", 1]
+    },
+    "class_type": "CLIPTextEncode"
+  }
+}
+```
+
+## 第二步：动态注入生图参数
+
+在 Python 插件中读取该 JSON 模板并修改目标节点的 `inputs`：
+
+```python
+import json
+import random
+import httpx
+import websockets
+
+def build_workflow(prompt_text: str, negative_text: str, width: int = 832, height: int = 1216):
+    with open("data/comfyui_templates/sdxl_workflow_api.json", "r", encoding="utf-8") as f:
+        workflow = json.load(f)
+        
+    # 动态注入正面提示词（节点 6）
+    workflow["6"]["inputs"]["text"] = prompt_text
+    # 动态注入负面提示词（节点 7）
+    workflow["7"]["inputs"]["text"] = negative_text
+    # 动态随机种子（节点 3）
+    workflow["3"]["inputs"]["seed"] = random.randint(1, 10**14)
+    # 动态修改画幅（节点 5）
+    workflow["5"]["inputs"]["width"] = width
+    workflow["5"]["inputs"]["height"] = height
+    
+    return workflow
+```
+
+## 第三步：调度任务与图片回传
+
+通过 ComfyUI 标准 HTTP 接口提交 Prompt 并轮询 `/history/{prompt_id}` 等待结果：
+
+```python
+from developTools.message.message_chain import MessageChain
+from developTools.message.message_components import Image, Text, At
+
+COMFYUI_HOST = "127.0.0.1:8188"
+
+async def generate_and_send(bot, event, user_prompt: str):
+    prompt_workflow = build_workflow(user_prompt, "lowres, bad anatomy, bad hands, text, blurry")
+    
+    await bot.send(event, "正在连接 ComfyUI 算力工坊，请稍候片刻喵~ 🎨")
+    
+    async with httpx.AsyncClient() as client:
+        # 1. 提交任务队列
+        res = await client.post(
+            f"http://{COMFYUI_HOST}/prompt",
+            json={"prompt": prompt_workflow}
+        )
+        prompt_id = res.json()["prompt_id"]
+        
+        # 2. 轮询历史记录等待生成完成
+        while True:
+            await asyncio.sleep(2)
+            hist_res = await client.get(f"http://{COMFYUI_HOST}/history/{prompt_id}")
+            hist_data = hist_res.json()
+            if prompt_id in hist_data:
+                # 提取输出图片文件名
+                outputs = hist_data[prompt_id]["outputs"]
+                # 遍历找到 SaveImage 节点
+                for node_id, output in outputs.items():
+                    if "images" in output:
+                        img_info = output["images"][0]
+                        filename = img_info["filename"]
+                        subfolder = img_info.get("subfolder", "")
+                        
+                        # 拼接完整图片下载地址
+                        img_url = f"http://{COMFYUI_HOST}/view?filename={filename}&subfolder={subfolder}&type=output"
+                        
+                        # 回发群聊
+                        await bot.send(event, MessageChain([
+                            At(qq=event.sender.user_id),
+                            Text("\n✨ 你的 ComfyUI 魔法画作已经渲染完成啦！"),
+                            Image(file=img_url)
+                        ]))
+                        return
+```

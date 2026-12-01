@@ -1,0 +1,383 @@
+---
+title: RAG 长期记忆系统
+description: 配置 CoreReply RAG 双层长期记忆、Embedding 模型与检索调优参数
+---
+
+<Callout type="info" title="外部文档知识库">
+如果想导入手册、群规或者世界观资料，去看独立的 [多知识库文档](/docs/configuration/ai-chat/knowledge-base) 哦~ 知识库和聊天长期记忆是两码事，启用的库会在允许的会话之间共享，不是某个人的私有记忆
+</Callout>
+
+<Callout type="info" title="功能定位">
+CoreReply RAG 是专门为 Eridanus 设计的**下一代长期记忆检索增强系统**~  
+它把 **Mem0 原子事实提取** 和 **多轮会话情境切片（Episodes）** 揉在了一起，还原生支持**群聊多发言人（Multi-Speaker）感知**  
+配置面板在 WebUI 的 `core_reply 新版ai对话.rag`，想手动改的话直接编辑 `run/core_reply/rag.yaml` 就好
+</Callout>
+
+---
+
+## 什么是 CoreReply RAG？
+
+以前的群聊 Bot 记东西总是左右为难：
+
+1. **传统向量检索（Naive RAG）**：把聊天记录按固定字数硬生生切块塞进向量库，搜出来经常是缺头少尾的碎片，既费 Token 又容易让我开始说胡话
+2. **传统记忆槽位（Slots / Impression）**：让大模型给每个用户或群维护固定几个槽位（像“基础档案”、“喜好”这种）。结构是挺清楚，但容量就那么点，聊上几十上百天根本装不下，而且每次说话都要把所有槽位全塞进上下文，太占地方啦
+
+**CoreReply RAG 换成了双层混合架构**：
+
+- **原子事实层（Mem0 架构）**：后台悄悄喊 `trigger_llm` 从真实聊天里提炼出一条条结构化的**原子事实**（比如 *“用户A在莫斯科留学，近期正准备毕业论文”*、*“用户B喜欢机械键盘”*、*“Bot答应了明早叫赖哥起床”*）
+- **情境切片层（Episodes）**：把多轮真实互动的完整上下文打包归档成片段，连着发言人、昵称和时间线一起留下来，下次你问“还记得我们上次聊什么吗”，我就能顺着摸回当时的现场~
+- **群聊多发言人（Multi-Speaker）智能感知**：在群里我不光记得正在和我说话的人，还能用极低的 Token（每人就 1 句精炼认知）认出群里其他在场或者被提到的群友，真正做到“认识群里的大家”
+- **Bot 全局独立生活经验（`agent:global`）**：专门记我自己的经历、心愿和生活状态，这样我才像个有自己小日子的独立个体呀
+
+---
+
+## 记忆是如何注入提示词的？在哪注入的？
+
+经常有人好奇：*“RAG 查出来的记忆到底塞哪去了？怎么有时候看得到，有时候又看不到？”*
+
+### 1. 注入位置
+
+记忆是在我准备回复之前，由 `run/core_reply/service/prompt_builder.py` 动态拼进 **System Prompt（系统提示词）** 里的  
+位置就在人设基础设定的下面、对话历史（Chat History）的上面，算是我思考回复时的“潜意识背景板”~
+
+### 2. 注入模块结构
+
+一次完整的 RAG 召回，会根据当前聊天的情境把捞出来的记忆分门别类摆给大模型看：
+
+```text
+==================================================
+【相关历史往事（引文）】：
+"2026-10-30 呷玛日巴: 你能用rag查东西吗
+ 2026-10-30 Bot: 当然可以呀，我平时检索外部知识、查资料用的就是这套逻辑"
+
+【关于当前对话用户 (发言者) 的事实记忆】：
+- 用户赖哥在莫斯科留学，专业为政治学，正处于毕业设计高压期
+- 用户喜欢做意面
+- 双方已相识5年，曾在2021年首次为Bot命名 
+
+【群内其他成员简短认知（你在群里也认识他们）】：
+- DAKIMO：近期正被群友拿“草莓大福”的梗调侃
+- 小明：平时喜欢在群里分享技术博客，擅长Python
+
+【你的真实世界经历与自我记忆】：
+- Bot确认偏好加牛奶与糖的咖啡，运行模型为gemini-3-flash
+- 2026-10-29：感知到开发者中午对其性格螺丝进行了微调
+==================================================
+```
+
+**现在这个版本也已经全面优化过了**：
+
+1. **逐项贪心打包（Item-by-Item Greedy Packing）**：组装提示词时会按语义相关度一条一条往里加；要是某一条加上去会超预算，就**整条舍弃**，绝不在句子中间一刀切碎，保证模型看到的每句话都完整清楚
+2. **预算充裕化**：默认提示词预算拉到了 `max_prompt_chars: 1200`、`max_prompt_tokens: 1500`，既能塞进够用的长期记忆，也给后面的对话留足空间
+
+---
+
+## 快速配置指南
+
+配置文件在 `run/core_reply/rag.yaml`（或者去 WebUI 的 `core_reply 新版ai对话.rag` 里直接点）
+
+### 1. 核心总开关与接入模式
+
+```yaml
+enable: true  # 总开关，开启后启用 RAG 长期记忆
+integration_mode: replace  # 记忆接入模式：replace 或 augment
+db_path: data/dataBase/mai_rag_memory.db  # 向量与事实数据库路径
+```
+
+<Callout type="info" title="重点说明：integration_mode 模式选择">
+- **`replace`**：  
+  回复时**只注入 RAG 捞出来的精准记忆**，自动跳过原来的全局 Slots 槽位和主观印象  
+  这样能**省下超多上下文 Token**，也不会因为无关记忆老是被塞进提示词而变成复读机（每句话都把某个槽位设定念一遍）  
+  *(放心，原来的 Slots 和 Impression 代码还在后台好好跑着呢，绝不会弄坏你以前的数据)*
+- **`augment`**：  
+  把 RAG 查到的记忆和原来的 Slots / Impression 叠在一起注入，适合想把所有记忆系统全保留的场景，就是会多吃一点上下文 Token
+</Callout>
+
+---
+
+### 2. 私聊与群聊控制
+
+```yaml
+private:
+  enable: true  # 是否在私聊中启用 RAG
+
+group:
+  enable: true  # 是否在群聊中启用 RAG
+  whitelist_enabled: false  # true: 仅在下方 whitelist 群中启用；false: 对所有群生效
+  whitelist: []  # 允许启用 RAG 的群号列表，留空不动则自动使用trigger_llm中的白名单群配置
+  observe_untriggered: true  # 是否沉淀旁观群消息（群友之间日常闲聊即使没艾特Bot，也会自动归档为背景记忆）
+```
+
+<Callout type="info" title="隐私与安全边界">
+- **私聊记忆绝对隔离**：私聊记忆存在 `private:<user_id>` 作用域里，**群聊检索时绝对禁止查私聊记录**，绝不会在群里把你的私聊隐私抖出去！
+- **用户档案跨会话漫游**：你在私聊里聊出来的个人事实（比如偏好、忌口、称呼），会以 `user:<user_id>` 维度安全存好，我在群里跟你搭话时一样能认出你、记得这些事~
+</Callout>
+
+---
+
+### 3. Embedding 向量模型配置
+
+RAG 需要靠 Embedding 模型把文字转成向量，目前支持 **OpenAI 兼容接口** 和 **Cloudflare Workers AI**
+
+#### 方案 A：使用 OpenAI 兼容接口（推荐，比如官方免费接口或本地模型）
+
+```yaml
+embedding:
+  provider: openai
+  base_url: http://api.apollodorus.xyz/v1  # 接口地址（注意末尾不带 /chat/completions）
+  endpoint: embeddings
+  model: qwen3-embedding-4b  # 推荐模型：qwen3-embedding-4b
+  dimensions: 2560  # qwen3-embedding-4b 的向量维度为 2560
+  api_key: '你的APIKey'  # 可在交流群 1050663831 获取开发者提供的免费接口 Key
+  api_key_env: MAI_RAG_API_KEY  # 可选：优先从该环境变量读取 Key
+  timeout_seconds: 15
+  query_instruction: Given a conversation query, retrieve relevant past conversations and memories
+```
+
+<Callout type="info" title="免费资源支持">
+Eridanus 官方网关 `http://api.apollodorus.xyz/` 提供了免费的 `qwen3-embedding-4b` 向量化模型~  
+如果你用第三方聚合站或者本地部署的 `vLLM` / `Ollama`，把 `base_url`、`model`、`dimensions` 改成对应的参数就行
+</Callout>
+
+#### 方案 B：使用 Cloudflare Workers AI（免费 BGE-M3）
+
+`不知道怎么拿这个的话问下你的 GPT 就行，CF 给的每日配额完全够用~`
+
+```yaml
+embedding:
+  provider: cloudflare
+  cloudflare:
+    account_id: 你的Cloudflare账户ID
+    model: '@cf/baai/bge-m3'
+    api_token: 你的CloudflareToken
+    api_token_env: CLOUDFLARE_API_TOKEN
+    timeout_seconds: 30
+    query_instruction: ''
+```
+
+1. 打开控制台 `https://dash.cloudflare.com/`
+2. 点左侧 `AI` - `Workers AI`
+3. 点右上角 `REST API`
+4. 创建 api token，顺手把 account id 复制出来
+5. 填进配置文件对应项里就搞定啦
+
+---
+
+### 4. 对话归档与 Mem0 事实抽取参数
+
+后台会自己安安静静把对话归档好，不用你操心：
+
+```yaml
+archive:
+  private_turns: 6  # 私聊每累计 6 轮完整对话（一问一答）触发一次归档与事实提取
+  group_messages: 10  # 群聊每累计 10 条用户消息触发一次归档与事实提取
+  idle_seconds: 600  # 空闲归档：若未达上述条数但会话静默超过 10 分钟，自动将缓冲区落盘
+  max_buffer_chars: 6000
+  chunk_chars: 1800  # 长对话切片最大字符数
+  overlap_messages: 2  # 切片相邻重叠消息数，保留上下文连贯性
+```
+
+<Callout type="info" title="提取模型说明">
+原子事实提取（Mem0 机制）不用你再单独配大模型 API，系统会自动复用你在 `run/core_reply/config.yaml` 里填好的 **`trigger_llm`** 便宜小模型来抽，又快又省钱~
+</Callout>
+
+---
+
+### 5. 检索与提示词预算参数（核心调优）
+
+这组参数管着我每次回复时从记忆库里捞多少东西、往提示词（Prompt）里塞多长：
+
+```yaml
+retrieval:
+  mode: adaptive  # 自适应检索模式（对简单寒暄如"好的"、"收到"、纯表情自动跳过检索，极省Token与时延）
+  context_messages: 4  # 指代消解回溯条数：遇到"上次"、"那个"、"那家"等指代词时向前回溯的最近消息条数
+  context_chars: 700   # 指代消解字符上限：回溯拼接的上下文线索字符预算，防止废话过多稀释向量语义
+  top_k: 8  # 候选条目总上限（跨所有作用域的候选总数）
+  min_similarity: 0.35  # 余弦相似度门槛（0.0 ~ 1.0，低于此分数的记忆不予召回，过滤不相关杂讯）
+  max_prompt_chars: 1200  # 注入提示词的最大总字符数（底层采用整句贪心打包，绝不硬断句）
+  max_prompt_tokens: 1500  # 注入提示词的最大 Token 上限
+  timeout_seconds: 15.0  # 检索超时限制
+```
+
+#### 如何让 Bot 记住并注入更多用户事实与细节？
+
+要是觉得我回复时带出来的记忆偏少，或者想让我多想起几个在场群友的细节和远期往事，调下面这三个核心参数就行：
+
+> **一句话口诀**：**加大 `top_k`、调小 `min_similarity`、调大 `max_prompt_chars`**
+
+#### 核心参数作用与调节技巧
+
+| 参数名 | 默认值 | 作用原理与调节技巧 |
+| :--- | :--- | :--- |
+| **`top_k`** | `8` | **多作用域候选总数上限**。<br />在群聊里会同时扫描：当前互动人、在场其他群友、群公共记忆、Bot 自我经历这 4 个作用域，算完相似度后总共只取前 `top_k` 条。<br />⚠️ **注意**：要是 `top_k` 太小（比如 8），名额会被其他群友和自我记忆分走，分给当前发言人的可能就剩 1~2 条。**想让当前用户的事实变多，最直接就是把 `top_k` 调大（比如 16~20）** |
+| **`min_similarity`** | `0.35` | **语义相似度门槛（联想敏感度）**。<br />范围 `0.0 ~ 1.0`。越高代表必须跟当前话题贴得很紧才召回；越低代表允许“弱关联”、“泛化联想”。<br />💡 **技巧**：一个人的长期档案（作息、专业、常住地、偏好）平时聊天很少直接提，**把门槛降到 `0.28 ~ 0.30`**，就能顺手带出更多相关背景啦 |
+| **`max_prompt_chars`** | `1200` | **提示词注入字符预算硬上限**。<br />底层是“整句/整条事实贪心打包”，放得下的完整条目才加，超了就整条舍弃（不会截成半句话）。<br />💡 **技巧**：如果你用的主模型上下文窗口很大（比如 Gemini 1.5/2.0/3.0、Claude、GPT-4o 这些），**非常建议调大到 `2000 ~ 2500` 字符**，给往事和细节留够位置 |
+| **`max_prompt_tokens`** | `1500` | **Token 预算上限**。<br />和 `max_prompt_chars` 一起兜底。调大字符预算时，顺手把 Token 预算也提到 `2000 ~ 2500` 就行 |
+| **`context_messages`** | `4` | **指代消解回溯条数（代词盲区救星）**。<br />遇到“上次”、“之前”、“那家”、“还记得吗”这种指代词时，自动往前抓最近 4 条消息当线索一起搜，下面会细讲 |
+| **`context_chars`** | `700` | **指代消解字符上限**。<br />拼上下文线索时的最大字符预算，免得前面水群废话太多把向量语义冲淡了 |
+
+---
+
+#### `context_messages` 与 `context_chars` 的作用
+
+大家平时聊天特别爱用代词，比如刚聊完望京的烤肉，下一句直接问：  
+> **用户**：*“那家店叫什么来着？”*
+
+* **传统 RAG 的死穴**：直接拿 `"那家店叫什么来着？"` 去算向量检索，向量模型根本不知道“那家店”是烤肉店、咖啡馆还是服装店，一搜一个翻车
+* **CoreReply 的自适应回溯**：  
+  系统后台内置了指代词检测正则（`上次`、`之前`、`那[个/家/件/天]`、`还记得`、`昨天` 这些）。一旦撞上，就会往前截取 **`context_messages`（默认 4 条）**、上限 **`context_chars`（默认 700 字符）** 的对话历史拼进检索词里：
+  ```text
+  那家店叫什么来着？
+  当前对话线索（仅辅助定位，不是历史事实）：
+  用户说：今天好馋烤肉，想去望京吃
+  Bot说：望京那家泥炉烤肉特别香，周末去排队超多
+  ```
+  这样向量模型一下子就拿到了“望京”、“吃烤肉”、“泥炉烤肉”的完整线索，精准把店名捞回来~  
+  平时普通闲聊不会触发这个回溯，零额外开销。要是群里刷屏特别快、表情包满天飞，建议把 `context_messages` 调到 `6~8`
+
+---
+
+#### 常见场景配置预设推荐
+
+可以直接照着下面选一套，复制进 `run/core_reply/rag.yaml` 的 `retrieval` 里：
+
+##### 场景 1：标准平衡型（默认，适合小窗口模型 / 省免费 API 配额）
+
+适合聊天多、希望每次响应越轻快越好、严格控上下文长度的场景：
+
+```yaml
+retrieval:
+  mode: adaptive
+  context_messages: 4
+  context_chars: 700
+  top_k: 8
+  min_similarity: 0.35
+  max_prompt_chars: 1200
+  max_prompt_tokens: 1500
+```
+
+##### 场景 2：深度长记忆型（🔥 推荐！适合主力大模型日常交流）
+
+适合想让我像老朋友一样，既认得出在场的群友，又能记住你的性格、偏好、习惯和近期经历：
+
+```yaml
+retrieval:
+  mode: adaptive
+  context_messages: 4
+  context_chars: 700
+  top_k: 16                # 充足的名额，确保当前用户与在场群友都能分到条目
+  min_similarity: 0.28     # 适度放宽，自然带出弱关联的用户特征与生活细节
+  max_prompt_chars: 2000   # 充足的字符预算，可装入 5~8 条完整事实与多轮往事
+  max_prompt_tokens: 2500
+```
+
+##### 场景 3：强怀旧/侦探型（极易勾起远期历史回忆与细节）
+
+适合经常追问历史细节（比如“还记得去年我们去哪聚餐了吗”、“某某以前说过啥”），喜欢广泛联想；水群刷屏猛也不怕代词丢线索：
+
+```yaml
+retrieval:
+  mode: adaptive
+  context_messages: 6      # 回溯更长，防止表情包刷屏冲淡线索
+  context_chars: 1000
+  top_k: 24
+  min_similarity: 0.25     # 门槛较低，极度敏感，容易被关键词或模糊语意勾起
+  max_prompt_chars: 3000
+  max_prompt_tokens: 3500
+```
+
+---
+
+## RAG+Slots(?)
+
+这是开发者自己目前在用的一套混搭配置~
+
+<Callout type="warn" title="抄作业提醒">
+`integration_mode: augment` 意味着开着 RAG 的同时还开着 Slots，会多烧一些 tokens  
+其实 RAG 和 Slots 在定位上本来就有重叠，这么配主要是为了平滑过渡——怕一下子关掉 Slots 会把以前攒的用户重要记忆丢了，等 RAG 数据库里的记忆攒够了、效果稳了，就会把 Slots 关掉
+
+**所以如果你是全新搭建 bot，完全没必要同时开 RAG + Slots**  
+**只有觉得 RAG 现阶段的长期记忆还不够顺手时，才拿这套当个补充方案**
+</Callout>
+
+在 WebUI 打开 `core_reply 新版ai对话.config`，或者编辑 `Eridanus/run/core_reply/config.yaml`：
+
+```yaml
+context: # 上下文相关配置
+
+  user_memory_mode: "slots"   
+  group_memory_mode: "slots"   #下边儿关了就行
+  #....演示需要，隐藏了其他配置项.....
+  user_trigger_turns: 5               # 用户记忆更新间隔（无论是槽位事实还是主观印象，每进行几轮对话触发一次更新，默认3轮）
+
+
+
+  Impression:
+    #....演示需要，隐藏了其他配置项.....
+    enable_impression: false   # 是否启用用户印象记忆（跨会话）
+
+  Slots: # Slots 结构化记忆槽位系统
+    enable_memory_slots: true   # 用户记忆槽位
+    enable_global_memory_slots: false  # 全局记忆槽位
+    #....演示需要，隐藏了其他配置项.....
+    memory_slot_max_chars: 80    # 单条槽位记忆最大字数限制
+    enable_group_memory_slots: false # 关闭群聊记忆槽位(因为有RAG)
+```
+
+只留私聊 Slots 来强化单人聊天的贴合度，把 `enable_group_memory_slots` 关掉，毕竟群聊这块 RAG 表现好太多啦~
+
+接着在 WebUI 打开 `core_reply 新版ai对话.rag`，或者编辑 `Eridanus/run/core_reply/rag.yaml`：
+
+```yaml
+enable: true  
+integration_mode: augment  #兼容slots功能。如为replace则slots和impression都会默认关闭
+#....演示需要，隐藏了其他配置项.....
+private:
+  enable: true
+group:
+  enable: true
+  #....演示需要，隐藏了其他配置项.....
+  observe_untriggered: true  # 旁观消息也做语义分析并参与检索，但绝不替群友抢答
+embedding:
+  provider: openai  # cloudflare: Workers AI；openai: 兼容接口 / 本地 Embedding 服务
+  base_url: http://api.apollodorus.xyz/v1
+  endpoint: embeddings
+  model: qwen3-embedding-4b
+  api_key: ''
+  #....演示需要，隐藏了其他配置项.....
+archive:
+  private_turns: 6  # 每6轮完整用户/Bot对话归档一次并抽取Mem0原子事实
+  group_messages: 10  # 群内累计15条用户消息归档，Bot发言一起沉淀
+```
+
+---
+
+## 性能优化与 API 配额保护机制
+
+*“群里消息那么多，后台每次提事实、算向量，会不会把我 API 刷爆啊？”*
+
+放心，CoreReply RAG 底层已经帮你把**防刷和省钱机制**写死啦：
+
+1. **防抖合并批量请求（Debounce & Batch Embedding）**：  
+   同一个归档周期里，情境切片（Episodes）和 Mem0 抽出来的多条事实，会先经过 **1.0 秒防抖队列**自动攒成一批，合为一个 HTTP 请求发给 Embedding 接口（默认单批上限 `batch_size: 16`），省掉一堆 HTTP 握手开销和日志刷屏
+2. **严格事实去重与向量复用（Deduplication & Vector Preservation）**：  
+   新抽出来的事实要是库里本来就有、字也没变，系统就只更新一下时间戳，**原封不动复用算好的向量**，绝不重复调接口花冤枉钱
+3. **查询向量 5 分钟 LRU 缓存**：  
+   短时间内问到相似的问题或者连续几轮互动，一样的检索 Query 直接走内存缓存，连向量接口都不用碰
+4. **自适应查询过滤（Adaptive Retrieval）**：  
+   像“哈哈”、“嗯嗯”、“收到”这种没啥信息量的短句，或者纯表情包，系统一眼就能看出来不用翻记忆库，直接跳过检索
+
+---
+
+## 实用运维指令
+
+| 指令 | 作用域 | 权限说明 | 作用 |
+| :--- | :--- | :--- | :--- |
+| `/clearrag` 或 `清除RAG记忆` | 私聊 | 发送者本人 | 清理发送者在私聊中的所有 RAG 历史记忆 |
+| `/clearrag` 或 `清除RAG记忆` | 群聊 | 群主 / 管理员 / Bot主人 | 清理当前群聊的所有 RAG 记忆与本群事实 |
+
+### 数据库维护
+
+所有向量和结构化记忆都放在同一个 SQLite 文件里：`data/dataBase/mai_rag_memory.db`  
+数据库开了 WAL（Write-Ahead Logging）高并发模式，就算崩了也不容易丢数据  
+要是哪天真想把记忆全清了从头来过，先把 Bot 关掉，直接删掉这个 `.db` 文件，再重启就会自动建一个全新的空库啦~

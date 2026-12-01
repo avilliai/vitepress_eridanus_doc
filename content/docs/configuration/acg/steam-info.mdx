@@ -1,0 +1,43 @@
+---
+title: Steam 游戏资料与史低查询
+description: 调取 Steam 商城与史低价格数据库，快速查看国区售价、历史最低价与玩家好评率
+---
+
+G 胖的打折季又到了吧，这款游戏到底有没有背刺、现在买算不算历史最低价…把名字发给我，我帮你算笔明白账~
+
+它会直接调取 Steam 官方商城和史低价格数据库，帮你比价、看国区售价、折扣百分比、玩家好评率和核心标签，买游戏再也不用当冤大头了
+
+## 源码入口与核心配置
+
+- **代码入口**：`run/acg_infromation/steam_service.py`
+- **后台服务**：`run/acg_infromation/service/steam.py`
+- **代理配置**：走 `run/common_config/basic_config.yaml` 的 `proxy`
+- **所属模块配置**：`run/acg_infromation/config.yaml`
+
+```yaml
+绘图框架:
+  gal_recommend: true   # 是否接入绘图框架渲染
+  majsoul_search: true  # 搜索功能卡片渲染
+```
+
+查询结果会带上 Steam 官方封面图和折后价格，网络请求默认走全局代理
+
+## 触发指令
+
+`steam_service.py` 里用的是严格前缀匹配加空格切片：
+
+| 指令格式 | 示例 | 作用说明 |
+| :--- | :--- | :--- |
+| `steam查询 <游戏名称>` | `steam查询 艾尔登法环` | 检索 Steam 游戏，输出封面、原价、当前折后价、历史最低价、折扣率与总体评测好评率 |
+| `steam查询 <英文原名>` | `steam查询 Cyberpunk 2077` | 支持英文名精准检索 |
+
+<Callout type="warn">
+代码是按 `steam查询 `（后面带一个半角空格）严格切分的，所以关键词前面一定要空一格，写成 `steam查询 潜水员戴夫` 这样，不然我可能会当成普通聊天跳过哦
+</Callout>
+
+## 常见调整
+
+1. **老是提示“网络超时”或者封面刷不出来**
+   - 打开 `run/common_config/basic_config.yaml`，看看 `proxy` 有没有配好、能不能正常连通，国内网络访问 Steam 商城 API 偶尔会被卡住
+2. **搜出来的游戏名字对不上**
+   - 尽量用 Steam 商城上的标准中文官方译名或者英文原名来搜，命中率会高很多

@@ -1,0 +1,45 @@
+---
+title: 二次元角色识别与以图识番
+description: 基于 AnimeTrace 识别二次元角色与出处番剧，并支持配置 SauceNAO 反查原画师
+---
+
+<Callout type="info" title="功能定位">
+搜图功能聚合了：
+1. ehentai 源
+2. 黄片截图搜番号
+3. p 站检索
+4. yandex 识图
+</Callout>
+
+在群里存了一张超可爱的二次元图，结果死活想不起她叫什么、出自哪部番…
+
+不用再满世界发帖求出处了，直接把图丢给我，我来帮你认认这位角色和她的原作动画~
+
+## 源码入口与核心配置
+
+- **代码入口**：`run/acg_infromation/character_identify.py`
+- **识别引擎**：`run/basic_plugin/service/imgae_search/anime_trace.py`（基于 AnimeTrace 特征网络深度学习模型）
+- **通用搜图配置**：`run/basic_plugin/config.yaml`（`image_search.sauceno_api_key`）
+
+```yaml
+image_search:
+  sauceno_api_key: "" # 可选填 SauceNAO 搜图 API Key 作为辅助图源
+```
+
+## 触发指令
+
+指令由 `character_identify.py` 捕获，下面两种方式都能用：
+
+| 触发方式 | 操作步骤 | 输出效果 |
+| :--- | :--- | :--- |
+| **图文同行** | 发送一条包含 `识别` 文本 + 图片的消息 | 定位角色面部与服饰，输出角色名、原作动画名与匹配置信度（百分比） |
+| **交互等待** | 1. 发送文字 `识别` <br /> 2. 我回复进入待命 <br /> 3. 接着发送目标图片 | 效果同上 |
+
+<Callout type="warn">
+这个引擎是专门拿二次元动漫插画、截图和同人图训练出来的，三次元真人自拍或者现实风景照可认不出来哦
+</Callout>
+
+## 常见调整
+
+1. **想进一步反查高清原图和 Pixiv 画师 ID**
+   - 可以去 `run/basic_plugin/config.yaml` 填上 `image_search.sauceno_api_key`，之后就能顺便通过通用搜图模块直接反查 Pixiv 原画师了

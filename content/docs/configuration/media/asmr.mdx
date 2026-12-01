@@ -1,0 +1,64 @@
+---
+title: ASMR 音声检索
+description: 检索并推送 ASMR 音声介绍、封面与音频文件，支持灰度防风控与权限分级
+---
+
+嘘… 戴上耳机，今晚想听点什么声音入眠呀~
+
+Eridanus 内置了专门的 ASMR / 音声检索和搬运模块，深夜想听温柔的耳语、雨声白噪音或者精选音声作品都可以找我翻出来。不过这种占带宽又比较私密的资源在群里可不能乱放，我这里有一整套严格的发送模式和权限拦截机制呢
+
+## 源码入口与核心配置
+
+- **代码入口**：`run/resource_collector/resource_search.py`
+- **配置文件路径**：`run/resource_collector/config.yaml`
+- **底层注册工具**：`run/resource_collector/__init__.py` 声明的 `call_asmr`
+
+配置片段如下：
+
+```yaml
+asmr:
+  with_url: false  # 是否附带同作品集其他作品的 url
+  with_file: false # 是否合并并发送音频文件
+  max_merge_file_num: 10 # 最大合并文件数
+  gray_layer: true # 是否开启灰度图功能（防止封面过于刺激被风控）
+  asmr_level: 0    # 使用该功能所需的最低权限等级
+  send_type: file   # 发送形式：record（语音条）或 file（群文件）
+  channels: # Telegram 频道来源（需在 basic_config 配置 proxy，并通过 tools 登录）
+    - '@emococh'
+    - '@-gabisroom-4153'
+```
+
+另外在 `run/streaming_media/config.yaml` 里也有下载等级门槛：
+
+```yaml
+流媒体:
+  asmr:
+    download_audio_level: 4  # 下载 ASMR 音频所需的权限等级
+```
+
+## 触发指令
+
+代码直接匹配消息文本，没有什么花里胡哨的虚假语法：
+
+| 触发词 / 指令 | 作用说明 |
+| :--- | :--- |
+| `随机asmr` / `随机奥术` / `随机奥数` | 随机调取一部音声资源并返回介绍与封面 |
+| `最新asmr` / `最新奥术` / `最新奥数` | 拉取频道源最新收录的音声列表 |
+| `最热asmr` / `最热奥术` / `热门asmr` | 获取高热度精选音声推荐 |
+
+<Callout type="info" title="小贴士">
+之所以别名叫“奥术”或者“奥数”，是为了在风控严的群里做个隐蔽代号啦，免得刚发出来就被管理或者系统盯上~
+</Callout>
+
+## 如果你想做什么，应该改哪里？
+
+1. **想让 Bot 直接把音频文件丢到群里而不是只发介绍卡片**：
+   - 打开 `run/resource_collector/config.yaml`
+   - 把 `asmr.with_file` 设为 `true`
+   - 如果想用语音条发送就改 `send_type: record`；想当成群文件传就改 `send_type: file`
+2. **封面图太暴露容易导致封号或被撤回**：
+   - 保持 `asmr.gray_layer: true`，开启黑白灰度滤镜能降低不少识别风险
+3. **限制普通群友滥用大文件下载**：
+   - 把 `asmr.asmr_level` 调高（比如 `100` 或 `500`），只有核心信任成员才能呼叫
+4. **音频抓取失败或超时**：
+   - 检查 `run/common_config/basic_config.yaml` 里的 `proxy` 代理通不通，再看看频道来源 `channels` 是不是还能正常访问

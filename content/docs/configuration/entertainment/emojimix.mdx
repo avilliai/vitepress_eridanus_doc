@@ -1,0 +1,45 @@
+---
+title: Emoji 表情合成
+description: 直接发送两个原生 Emoji，调用 Google Kitchen 算法实时合成为一张新表情贴图
+---
+
+当害羞脸遇上小幽灵，或者戴墨镜的酷酷脸碰上大哭猫猫，会变出什么奇奇怪怪的化学反应呢~
+
+Emojimix 插件可以把任意两个原生 Emoji 表情融合提炼，借助 Google Kitchen 算法库实时合成出一张独一无二的高清拟态新表情贴图
+
+## 源码入口与核心配置
+
+- **代码入口**：`run/group_fun/emojimix.py`
+- **配置文件路径**：`run/group_fun/config.yaml`
+
+配置片段非常清爽：
+
+```yaml
+emojimix:         # Emoji 双拼合成相关
+  enable: true    # 是否开启表情合成功能
+```
+
+## 触发指令
+
+源码在 `emojimix.py` 里写了极简的直接判定逻辑：
+
+```python
+if len(event.pure_text) == 2 and config.group_fun.config["emojimix"]["enable"]:
+    emoji1, emoji2 = event.pure_text[0], event.pure_text[1]
+```
+
+| 触发方式 | 示例 | 作用说明 |
+| :--- | :--- | :--- |
+| **直接发送两个 Emoji** | `🥺🐱`、`😎🔥`、`😭🎉` | 检测到消息纯文本长度刚好是 2 且都是支持的 Emoji 时，立刻自动融合并回传一张合成后的高清 PNG 表情大图 |
+
+<Callout type="info" title="小贴士">
+中间不要加空格、逗号或任何中文汉字哦，干干净净发两个连在一起的 Emoji 就行~ 要是两个表情太冷门暂时没有官方合成图谱，我也会告诉你这两个小家伙还没学会合体呢
+</Callout>
+
+## 如果你想做什么，应该改哪里？
+
+1. **群友发表情太频繁，想暂时关掉这个功能**：
+   - 打开 `run/group_fun/config.yaml`
+   - 把 `emojimix.enable` 改成 `false` 就能立刻停用
+2. **合成图片下载失败或者超时**：
+   - 检查 `run/common_config/basic_config.yaml` 里的全局 `proxy`，Google Kitchen 资源需要稳定的网络环境来拉取和本地缓存

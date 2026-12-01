@@ -1,0 +1,69 @@
+---
+title: Git 更新监控与提醒
+description: 后台巡检仓库提交、手动检查更新指令以及通过对话触发自动更新重启
+---
+
+只要 GitHub 或者代码仓库有了新提交，我就会第一时间跑过来拍拍你，告诉你作者又修了什么 Bug、加了什么好玩的黑科技~
+
+这个模块是 Eridanus 内置的仓库版本巡检守护进程，在后台默默周期性跑 `git fetch`，对比本地和远程分支，一发现新 Commit 就解析提交日志，还能叫上 CoreReply 核心给 Master 发私聊汇报
+
+## 源码入口与核心配置
+
+- **代码入口**：`run/git_update_notifier/main.py`
+- **配置文件路径**：`run/git_update_notifier/config.yaml`
+- **通知目标**：优先用本配置的 `master_id`，没填就自动回落到 `run/common_config/basic_config.yaml` 的 `master.id`
+
+配置片段如下：
+
+```yaml
+enable: false        # 是否开启后台自动巡检更新
+check_interval: 1800 # 定时检查间隔（秒），默认 1800 秒（30分钟）
+initial_delay: 20    # 启动后首次检查延迟（秒），等待 Bot 客户端连接就绪
+remote: "origin"     # 远程仓库名称，默认 origin
+branch: "auto"       # 监控分支，"auto" 表示自动跟随当前本地分支（如 master/main）
+use_core_reply: true  # 是否调用 CoreReply 对话核心进行角色化汇报（若不可用则优雅降级为结构化日志）
+notify_master: true  # 是否向 Master 发送私聊更新提醒
+master_id: ""        # Master 的 QQ 号，为空时自动读取 basic_config.yaml
+max_commit_log_count: 10 # 提取给 LLM 解析的最大 Commit 数量
+fetch_timeout: 45    # git fetch 的网络超时时间（秒）
+notify_up_to_date_on_manual: true # 手动指令触发检查时，若已是最新是否回复告知
+```
+
+## 触发指令
+
+除了后台定时轮询，Master 和群友也能在群聊或私聊里主动发指令立刻检查：
+
+| 指令格式 / 别名 | 作用说明 |
+| :--- | :--- |
+| `/git check` | 主动拉取远程最新日志并执行检查 |
+| `/git status` | 查看当前 Git 仓库同步状态 |
+| `检查更新` / `查看更新` | 常用中文自然语言别名 |
+| `/check_update` | 快捷指令入口 |
+
+源码里匹配的判定条件：
+```python
+command_list = ["/git check", "/git status", "检查更新", "查看更新", "/check_update"]
+if text not in command_list:
+    return
+```
+
+<Callout type="info" title="小贴士">
+监控逻辑里**没有**偷偷自动执行 `git pull` 的危险操作哦！自动拉取万一闹代码冲突或者盖掉本地修改就麻烦了，所以巡检只负责贴心提醒，真正合并更新还是得主人说了算~
+</Callout>
+
+## 想做什么的时候，该改哪里？
+
+1. **刚部署好却从来不发更新提醒**：
+   - 打开 `run/git_update_notifier/config.yaml`
+   - 确认最顶上的 `enable` 已经改成 `true`
+2. **每次检查间隔太长，想更快知道仓库更新**：
+   - 把 `check_interval` 调小（比如改成 `600`，也就是 10 分钟检查一次）
+3. **想让汇报用 Bot 的 AI 回复核心**：
+   - 保持 `use_core_reply: true`，新提交的日志就会交给 AI 对话核心处理，生成轻快俏皮的总结汇报~
+4. **服务器连 GitHub 经常超时**：
+   - 适当把 `fetch_timeout` 调大一点（比如 `60` 或 `90`），顺便检查下服务器终端的 Git 代理配置
+
+## 更新方式
+
+直接在群里 `@bot` 让我更新一下自己的代码，告诉我你要更新就好啦~
+Eridanus 已经写好了对应的 tool，自动更新完还会自己重启，保证新版本直接生效

@@ -1,0 +1,42 @@
+---
+title: Suno 音乐创作工坊
+description: 配置 Suno API，通过向导式对话指定风格与歌词生成完整人声单曲
+---
+
+不光能画画写代码，我还能帮你写歌编曲哦~ 想听流行、摇滚还是治愈系纯音乐？
+
+这个模块接了 Suno AI 音乐大模型，你可以自己挑曲风流派、乐器编曲，甚至把随手写的小诗或者心情碎碎念丢过来，等几分钟就能现场给你做出一首带完整人声演唱的单曲呢
+
+## 源码入口与核心配置
+
+- **代码入口**：`run/ai_generated_art/suno.py`
+- **后台服务**：`service/suno_api.py`
+- **配置文件路径**：`run/ai_generated_art/config.yaml`
+
+配置里填好 Suno 服务端地址和凭据就行：
+
+```yaml
+suno:
+  api_url: "http://127.0.0.1:8000" # 本地或自建 Suno API 调度服务地址
+  api_key: ""                      # 鉴权 Token（若服务端开启了认证）
+```
+
+## 交互指令
+
+用的是向导式对话交互，不用一口气背一长串参数：
+
+| 指令格式 | 作用说明 |
+| :--- | :--- |
+| `#suno` | 启动音乐创作向导 |
+| 1. 输入风格 Tags | 我会提示你发送想要的风格标签（比如 `J-pop, anime OST, sweet female vocal`；发 `1` 就让 AI 自由发挥） |
+| 2. 输入歌词/主题 | 接着提示你发送歌词或者故事主题（可以自己写词，发 `1` 就会让 AI 结合曲风自动作词） |
+| `#ok` | **确认提交生成！** Suno 任务队列开始渲染，做好了会直接以群音频文件或语音发回群里~ |
+| `#clear suno` | 随时发 `#clear suno` 就能立刻取消并退出当前音乐向导 |
+
+## 如果你想做什么，应该改哪里？
+
+1. **部署自己的 Suno-API 服务**：
+   - 在本地或者 VPS 上把开源 `suno-api` 容器跑起来
+   - 打开 `run/ai_generated_art/config.yaml`，把 `suno.api_url` 指过去就成
+2. **想要纯英文或者日系流行曲风**：
+   - 在填风格那一步输 `City Pop, 80s retro, upbeat` 或者 `Japanese idol, high energy`，曲风马上就对味了~

@@ -1,0 +1,12 @@
+{
+  "title": "AI 对话与语音",
+  "pages": [
+    "core-reply",
+    "rag",
+    "knowledge-base",
+    "classic-llm",
+    "tts",
+    "live2d",
+    "cli-assistant"
+  ]
+}

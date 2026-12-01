@@ -1,0 +1,90 @@
+---
+title: 消息组件全解
+description: 文本、艾特、图片、语音、回复、合并转发节点与表情戳一戳组件用法
+---
+
+消息组件是构成 `MessageChain` 的基本单元。所有组件均继承自 `MessageComponent`，遵循 OneBot v11 标准定义，并由 Pydantic 提供类型校验。
+
+## 1. 文本组件 (`Text`)
+
+用于发送纯文本内容：
+
+```python
+from developTools.message.message_components import Text
+
+t = Text(text="今日服务运行正常。")
+```
+
+## 2. 艾特组件 (`At`)
+
+用于在群聊中提及指定成员或全体成员：
+
+```python
+from developTools.message.message_components import At
+
+at_user = At(qq=1840094972) # 艾特指定用户
+at_all = At(qq="all")       # 艾特全体成员（需管理员权限）
+```
+
+## 3. 图片组件 (`Image`)
+
+支持网络 URL、本地文件路径和 Base64 编码三种方式：
+
+```python
+from developTools.message.message_components import Image
+
+# 1. 网络 URL（协议端会自动下载并下发）
+img_url = Image(file="https://i.example.com/avatar.png")
+
+# 2. 本地绝对路径或相对于项目根目录的相对路径
+img_local = Image(file="data/pictures/Mface/[乖巧].gif")
+
+# 3. Base64 编码（无需落盘，适合内存动态生成的图片）
+img_base64 = Image(file="base64://iVBORw0KGgoAAAANSUhEUgAA...")
+```
+
+## 4. 语音组件 (`Record`)
+
+发送语音消息（支持 mp3、wav、silk 格式本地文件或网络 URL）：
+
+```python
+from developTools.message.message_components import Record
+
+rec = Record(file="data/voice/tts_output.wav")
+```
+
+## 5. 回复引用 (`Reply`)
+
+对指定消息 ID 建立引用回复：
+
+```python
+from developTools.message.message_components import Reply, Text
+from developTools.message.message_chain import MessageChain
+
+# 回复当前收到的群消息
+reply_chain = MessageChain([
+    Reply(id=event.message_id),
+    Text("针对该消息的回复内容")
+])
+await bot.send(event, reply_chain)
+```
+
+## 6. 合并转发节点 (`Node`)
+
+用于生成 QQ 聊天记录合并转发卡片，适合输出长列表或多段日志：
+
+```python
+from developTools.message.message_components import Node
+
+nodes = [
+    Node(uin=10001, name="用户 A", content="第一条消息内容"),
+    Node(uin=10002, name="用户 B", content="第二条消息内容")
+]
+# 发送群合并转发消息
+await bot.send_group_forward_msg(group_id=event.group_id, messages=nodes)
+```
+
+## 7. 表情与戳一戳 (`Face` / `Poke`)
+
+- `Face(id=21)`：发送系统原生 QQ 表情（`id` 为对应表情编号）。
+- `Poke(qq=123456)`：在群聊中主动发送窗口抖动/戳一戳动作。

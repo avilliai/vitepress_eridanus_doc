@@ -1,0 +1,342 @@
+---
+title: 事件系统与模型
+description: developTools 中各类 Pydantic 事件模型的字段定义与监听示例
+---
+
+在 `developTools` 中，所有事件均由 **Pydantic** 定义为强类型数据模型。OneBot 协议端推送的原始 JSON 数据在进入事件处理器之前，会自动完成反序列化与校验。
+
+以下列出各类事件模型的字段定义及常见监听示例。
+
+## 基础模型与消息发送者
+
+在消息事件中，最常使用到的基础模型是消息发送者 `Sender` 与引用回复 `Reply`：
+
+```python
+# 位于 developTools/event/events.py
+
+class Sender(BaseModel):
+    user_id: Optional[int] = None       # 发送者的 QQ 号
+    nickname: Optional[str] = None      # 用户昵称
+    sex: Optional[str] = None           # 性别（male / female / unknown）
+    age: Optional[int] = None           # 年龄
+    card: Optional[str] = None          # 群名片 / 群备注（仅群聊有效，未设置则为空）
+    area: Optional[str] = None          # 地区
+    level: Optional[str] = None         # 成员等级
+    role: Optional[str] = None          # 成员角色: "owner"(群主) / "admin"(管理) / "member"(普通成员)
+    title: Optional[str] = None         # 专属头衔
+
+    model_config = ConfigDict(extra="allow")
+
+
+class Reply(BaseModel):
+    time: int                           # 原消息发送时间戳
+    message_type: str                   # 消息类型 ("group" / "private")
+    message_id: int                     # 原消息 ID
+    real_id: int                        # 真实消息 ID
+    sender: Sender                      # 原消息发送者信息
+    message: List[Dict[str, Any]]       # 原消息包含的内容列表
+
+    model_config = ConfigDict(extra="allow")
+
+    @validator("message", pre=True, always=True)
+    def ensure_message_chain(cls, value):
+        """自动将原始数据封装为 MessageChain 便捷操作链"""
+        return MessageChain(value)
+```
+
+<Callout type="info">
+在群聊中称呼用户时，推荐优先使用 `event.sender.card or event.sender.nickname or str(event.user_id)`，在用户设置了群名片时优先显示群名片，未设置时回落到 QQ 昵称。
+</Callout>
+
+## 消息事件 (`MessageEvent`)
+
+所有消息事件都继承自 `MessageEvent` 基类。
+
+### 1. `MessageEvent` 基类
+
+```python
+# 位于 developTools/event/events.py
+
+class MessageEvent(BaseModel):
+    """消息事件基类"""
+
+    post_type: Literal["message"]       # 上报类型，固定为 "message"
+    sub_type: str                       # 子类型，例如 "normal", "anonymous", "friend"
+    user_id: int                        # 发送者的 QQ 号
+    message_type: str                   # 消息类型 ("group" 或 "private")
+    message_id: int                     # 消息唯一 ID（可用于撤回或引用）
+    message: List[Dict[str, Any]]       # 原始消息段列表
+    original_message: Optional[list] = None
+    _raw_message: str                   # 包含 CQ 码的原始消息字符串
+    font: int                           # 字体 ID
+    sender: Sender                      # 发送者结构体
+    to_me: bool = False                 # 是否艾特了 Bot 或者包含 Bot 昵称
+    reply: Optional[Reply] = None       # 若本条消息引用回复了别人，则该字段不为空
+
+    processed_message: List[Dict[str, Union[str, Dict]]] = []
+    message_chain: MessageChain = []
+    adapter_source: str = "onebot_v11"
+
+    model_config = ConfigDict(extra="allow", arbitrary_types_allowed=True)
+
+    @property
+    def pure_text(self) -> str:
+        """提取去除 CQ 码、图片等修饰后的纯文本"""
+        return self.message_chain.fetch_text()
+
+    @property
+    def raw_message(self):
+        return self._raw_message
+
+    def get(self, message_type: str):
+        """按类型快速提取消息段（例如 'image', 'record'）"""
+        result = [msg[message_type] for msg in self.processed_message if message_type in msg]
+        if result and message_type == "image" and "url" not in result[0]:
+            result[0]["url"] = result[0]["file"]
+        return result if result else None
+```
+
+常用属性与方法说明：
+
+1. **`event.pure_text`**：将消息中的纯文本段拼接并返回，适合用于指令或关键词匹配（如 `if "签到" in event.pure_text`）。
+2. **`event.reply`**：当消息引用回复了某条历史消息时该字段非空，可通过 `event.reply.message_id` 获取被引用消息的 ID，通过 `event.reply.sender.user_id` 获取原发送者。
+3. **`event.get("image")`**：快速提取消息中的图片段，返回包含图片 URL 和文件名的字典列表。
+4. **`event.to_me`**：布尔值，表示该消息是否艾特了机器人或命中了机器人昵称。
+
+### 2. 群消息事件：`GroupMessageEvent`
+
+```python
+class GroupMessageEvent(MessageEvent):
+    """群消息事件"""
+
+    message_type: Literal["group"]      # 固定为 "group"
+    group_id: int                       # 触发消息的 QQ 群号
+    anonymous: Optional[Anonymous] = None # 若为匿名发言则包含匿名信息，否则为 None
+```
+
+监听示例：
+
+```python
+from developTools.event.events import GroupMessageEvent
+from developTools.message.message_components import Text, At
+
+@bot.on(GroupMessageEvent)
+async def on_group_msg(event: GroupMessageEvent):
+    print(f"群 {event.group_id} 的 {event.sender.nickname} 说: {event.pure_text}")
+
+    if event.pure_text == "早安":
+        await bot.send(event, [At(event.user_id), Text(" 早上好！")])
+```
+
+### 3. 私聊消息事件：`PrivateMessageEvent`
+
+```python
+class PrivateMessageEvent(MessageEvent):
+    """私聊消息事件"""
+
+    message_type: Literal["private"]    # 固定为 "private"
+```
+
+监听示例：
+
+```python
+from developTools.event.events import PrivateMessageEvent
+
+@bot.on(PrivateMessageEvent)
+async def on_private_msg(event: PrivateMessageEvent):
+    if event.pure_text == "ping":
+        await bot.send(event, "pong! 私聊连接正常。")
+```
+
+## 通知提醒事件 (`NoticeEvent`)
+
+当群内发生消息撤回、戳一戳、成员增减或禁言变更时，协议端会上报通知事件。所有通知事件继承自 `NoticeEvent`：
+
+```python
+class NoticeEvent(EventBase):
+    """通知事件基类"""
+    post_type: Literal["notice"]        # 固定为 "notice"
+    notice_type: str                    # 通知细分类型
+```
+
+### 1. 戳一戳事件：`PokeNotifyEvent`
+
+```python
+class PokeNotifyEvent(NoticeEvent):
+    """戳一戳提醒事件"""
+
+    sub_type: Literal["poke"]
+    target_id: int                      # 被戳的人的 QQ 号（若被戳的是 Bot，则 target_id == bot.id）
+    user_id: int                        # 发起戳一戳的人的 QQ 号
+    group_id: Optional[int] = None      # 若在群内戳一戳则为群号；私聊双击头像则为 None
+    raw_info: list = None
+```
+
+监听示例（反戳）：
+
+```python
+from developTools.event.events import PokeNotifyEvent
+
+@bot.on(PokeNotifyEvent)
+async def on_poke(event: PokeNotifyEvent):
+    if event.target_id == bot.id:
+        if event.group_id:
+            await bot.group_poke(event.group_id, event.user_id)
+        else:
+            await bot.friend_poke(event.user_id)
+```
+
+### 2. 群禁言事件：`GroupBanNoticeEvent`
+
+```python
+class GroupBanNoticeEvent(NoticeEvent):
+    """群禁言事件"""
+
+    notice_type: Literal["group_ban"]
+    sub_type: str                       # "ban"(禁言) 或 "lift_ban"(解除禁言)
+    user_id: int                        # 被禁言的成员 QQ（全员禁言时为 0）
+    group_id: int                       # 群号
+    operator_id: int                    # 执行操作的管理员/群主 QQ 号
+    duration: int                       # 禁言时长（单位：秒，为 0 时表示解除禁言）
+```
+
+### 3. 成员增减事件：`GroupIncreaseNoticeEvent` & `GroupDecreaseNoticeEvent`
+
+```python
+class GroupIncreaseNoticeEvent(NoticeEvent):
+    """群成员增加事件（新人入群 / 邀请入群）"""
+
+    notice_type: Literal["group_increase"]
+    sub_type: str                       # "approve"(管理员审批入群) 或 "invite"(群员邀请入群)
+    user_id: int                        # 加入的新成员 QQ 号
+    group_id: int                       # 对应群号
+    operator_id: int                    # 审批人或邀请人的 QQ 号
+
+
+class GroupDecreaseNoticeEvent(NoticeEvent):
+    """群成员减少事件（主动退群 / 被踢出群）"""
+
+    notice_type: Literal["group_decrease"]
+    sub_type: str                       # "leave"(主动退群) / "kick"(被踢) / "kick_me"(Bot自己被移出群)
+    user_id: int                        # 离开的成员 QQ 号
+    group_id: int                       # 对应群号
+    operator_id: int                    # 操作者 QQ 号（主动退群时通常与 user_id 相同）
+```
+
+监听示例（入群欢迎）：
+
+```python
+@bot.on(GroupIncreaseNoticeEvent)
+async def welcome_new_member(event: GroupIncreaseNoticeEvent):
+    await bot.send_group_message(
+        event.group_id, 
+        [Text(f"欢迎新成员 [CQ:at,qq={event.user_id}] 加入本群，请先阅读群公告。")]
+    )
+```
+
+### 4. 消息撤回事件：`GroupRecallNoticeEvent` & `FriendRecallNoticeEvent`
+
+```python
+class GroupRecallNoticeEvent(NoticeEvent):
+    """群消息撤回事件"""
+
+    notice_type: Literal["group_recall"]
+    user_id: int                        # 消息原作者的 QQ 号
+    group_id: int                       # 群号
+    operator_id: int                    # 执行撤回操作的人（可能是群主/管理员代撤回）
+    message_id: int                     # 被撤回的消息 ID
+
+
+class FriendRecallNoticeEvent(NoticeEvent):
+    """好友私聊消息撤回事件"""
+
+    notice_type: Literal["friend_recall"]
+    user_id: int                        # 撤回消息的好友 QQ 号
+    message_id: int                     # 被撤回的消息 ID
+```
+
+## 请求事件 (`RequestEvent`)
+
+当有用户申请加机器人为好友，或邀请机器人加入群聊时触发。
+
+### 1. 加好友请求：`FriendRequestEvent`
+
+```python
+class FriendRequestEvent(RequestEvent):
+    """加好友请求事件"""
+
+    post_type: Literal["request"]       # 固定为 "request"
+    request_type: Literal["friend"]     # 固定为 "friend"
+    user_id: int                        # 申请人 QQ 号
+    flag: str                           # 请求标识符（用于调用审批 API）
+    comment: Optional[str] = None       # 申请附带的验证消息内容
+```
+
+监听示例（自动同意好友申请）：
+
+```python
+@bot.on(FriendRequestEvent)
+async def auto_approve_friend(event: FriendRequestEvent):
+    print(f"收到来自 {event.user_id} 的好友申请，验证信息: {event.comment}")
+    await bot.handle_friend_request(flag=event.flag, approve=True, remark="自动通过")
+```
+
+### 2. 加群与邀请请求：`GroupRequestEvent`
+
+```python
+class GroupRequestEvent(RequestEvent):
+    """加群申请 / 邀请入群事件"""
+
+    post_type: Literal["request"]
+    request_type: Literal["group"]
+    sub_type: str                       # "add"(有人申请加群) 或 "invite"(有人邀请 Bot 进群)
+    group_id: int                       # 目标群号
+    user_id: int                        # 申请人或邀请人 QQ 号
+    flag: str                           # 请求标识符（用于调用审批 API）
+    comment: Optional[str] = None       # 申请理由
+```
+
+监听示例（自动处理加群/邀请请求）：
+
+```python
+@bot.on(GroupRequestEvent)
+async def handle_group_req(event: GroupRequestEvent):
+    if event.sub_type == "invite":
+        await bot.set_group_add_request(flag=event.flag, approve=True)
+    elif event.sub_type == "add":
+        if "暗号正确" in (event.comment or ""):
+            await bot.set_group_add_request(flag=event.flag, approve=True)
+        else:
+            await bot.set_group_add_request(flag=event.flag, approve=False, reason="入群暗号错误")
+```
+
+## 生命周期与元事件 (`MetaEvent`)
+
+元事件用于反馈机器人底层与协议端的连接及运行状态：
+
+```python
+class LifecycleMetaEvent(MetaEvent):
+    """生命周期事件：包含连接建立、心跳等"""
+
+    meta_event_type: Literal["lifecycle"]
+    sub_type: str                       # "connect"(连接建立) / "enable" / "disable"
+
+
+class HeartbeatMetaEvent(MetaEvent):
+    """心跳元事件：协议端定期发送的状态报告"""
+
+    meta_event_type: Literal["heartbeat"]
+    status: Status                      # 包含 online(bool) 与 good(bool)
+    interval: int                       # 下次心跳毫秒间隔
+```
+
+监听示例（连接建立回调）：
+
+```python
+@bot.on(LifecycleMetaEvent)
+async def on_connect(event: LifecycleMetaEvent):
+    if event.sub_type == "connect":
+        print("已成功连接 OneBot 协议端。")
+        # 可按需向管理员发送上线通知
+        # await bot.send_friend_message(master_id, "Bot 已上线。")
+```

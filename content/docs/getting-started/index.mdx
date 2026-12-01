@@ -1,0 +1,30 @@
+---
+title: 快速开始
+description: 了解 Eridanus 的运行结构并选择部署方式
+---
+
+Eridanus 本身是用 Python 写的机器人主程序（WebSocket 客户端），负责跑插件、AI 对话、绘图和定时任务。但它不直接处理 QQ 底层协议，所以还需要一个协议端（比如 OneBot v11 或 Milky 实现）负责登录 QQ 和收发数据包。
+
+两者的通信方式很简单：
+
+1. **协议端**登录 QQ，开启 **正向 WebSocket 服务**（默认监听 `3001` 或 `3002` 端口）。
+2. **Eridanus** 启动后作为客户端连接过去，比如 `ws://127.0.0.1:3001`。
+3. 群里或私聊有消息时，协议端把事件推给 Eridanus，处理完后再通过同一个连接把回复发出去。
+
+```text
++-------------------+        WebSocket         +-------------------+
+| OneBot / Milky 端 | <======================> |   Eridanus 主程序  |
+|  [Server :3001]   |    ws://127.0.0.1:3001   |   [Client]        |
++-------------------+                          +-------------------+
+         ^                                               ^
+         | 收发 QQ 消息                                   | 调度插件 / 模型
+         v                                               v
+      QQ 服务器                                       群聊 / 好友
+```
+
+## 选择部署方式
+
+- [Windows 环境部署](/docs/getting-started/windows)：有现成整合包，解压改下配置就能跑；也支持源码手动拉取。
+- [Linux 服务器部署](/docs/getting-started/linux)：适合丢在云服务器、NAS 或工控机上 24 小时挂机，含 `systemd` 守护配置。
+- [qsign 签名服务](/docs/getting-started/qsign)：如果找不到可用的 OneBot 协议端，可以用项目提供的签名服务配合 Yogurt（Milky 协议）。
+- [启动与更新排查](/docs/getting-started/troubleshooting)：遇到缺 DLL、缺依赖、连不上协议端或更新冲突时看这里。

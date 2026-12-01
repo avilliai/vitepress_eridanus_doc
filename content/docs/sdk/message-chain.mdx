@@ -1,0 +1,64 @@
+---
+title: 消息链与构建
+description: 使用 MessageChain 容器组装与解析 OneBot v11 富文本消息
+---
+
+在构建包含文本、艾特、图片、引用回复的复合消息时，直接拼接 CQ 码容易出现转义错误且可读性差。`developTools` 提供了 `MessageChain` 容器用于统一管理消息组件。
+
+## 什么是 MessageChain
+
+`MessageChain` 本质上是一个继承自 Python 原生 `list` 的容器，内部存放一系列 `MessageComponent`（消息组件）。它支持 `append()`、`extend()` 与切片等列表操作，并会在发送时自动序列化为符合 OneBot v11 标准的 JSON 结构。
+
+```python
+from developTools.message.message_chain import MessageChain
+from developTools.message.message_components import Text, At, Image
+
+# 组装一条包含艾特、文本与图片的消息链
+chain = MessageChain([
+    At(qq=1840094972),
+    Text(" 查看生成的图片：\n"),
+    Image(file="data/pictures/cache/sample.jpg")
+])
+```
+
+## 常用方法
+
+### 1. 提取纯文本：`fetch_text()`
+
+从图文混排的消息链中提取所有文本组件并拼接为纯字符串，常用于指令解析或正则匹配：
+
+```python
+plain_string = chain.fetch_text()
+# 返回：" 查看生成的图片：\n"
+```
+
+### 2. 检查是否艾特指定用户：`is_at_user(user_id)`
+
+判断消息中是否显式艾特了某个 QQ 号（例如判断用户是否艾特了机器人自身）：
+
+```python
+if event.message.is_at_user(bot_qq):
+    await bot.send(event, "已收到艾特。")
+```
+
+### 3. 提取所有图片：`get_images()`
+
+获取消息中包含的所有 `Image` 组件列表，便于后续下载、识图或保存缓存：
+
+```python
+images = event.message.get_images()
+for img in images:
+    print("图片 URL 或本地路径:", img.file)
+```
+
+### 4. 链式拼接
+
+`MessageChain` 支持使用 `+` 运算符直接拼接：
+
+```python
+greeting = MessageChain([Text("早上好！")])
+extra = MessageChain([Image(file="https://example.com/sun.png")])
+final_msg = greeting + extra
+```
+
+在编写插件或机器人逻辑时，建议统一使用 `MessageChain` 组装回复内容，避免手动拼接 CQ 码带来的转义问题。

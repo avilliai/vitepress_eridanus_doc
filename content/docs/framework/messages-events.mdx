@@ -1,0 +1,62 @@
+---
+title: 消息与事件处理机制
+description: 了解 ExtendBot 的增强特性、双 Bot 路由与插件事件处理的最佳实践
+---
+
+在独立 SDK 中，开发者直接与 `WebSocketBot` 交互；而在 Eridanus 完整框架下，派发到每个插件的 `bot` 实例是 `ExtendBot`。
+
+它在原生 OneBot v11 事件总线之上，加入了全局黑白名单阻断、双 Bot 跨平台虚拟群协调、慢回调预警以及用户权限过滤等框架级能力。
+
+## 1. ExtendBot 核心特性
+
+源码位于 `framework_common/framework_util/websocket_fix.py` 与 `main.py`：
+
+1. **黑白名单拦截**：收到群消息或私聊时，底层自动核对 `run/common_config/black_and_white_list.yaml` 中的黑白名单配置。命中黑名单的 QQ 或群号会在最底层静默丢弃，不会进入业务插件。
+2. **双 Bot 架构（DualBotManager）**：
+   - **主 Bot（`bot1`）**：直连 OneBot v11（SnowLuma / NapCat），处理真实 QQ 群聊与好友消息；
+   - **内部副 Bot（`bot2`）**：直连内置 WebUI（`ws://127.0.0.1:5007/api/ws`）及 Live2D 桌宠虚拟通道；
+   - 两者通过 `DualBotManager` 在底层实现虚拟群（如 `879886836`）与真实消息的双向路由，同一套插件可同时服务 QQ 与 WebUI。
+3. **离线容灾模式**：若全局配置中的 WebSocket 链接为空，`ExtendBot` 会自动降级为离线模式，避免单机或独立调试 WebUI 时持续抛出网络重连错误。
+4. **慢回调耗时监控（HandlerMonitor）**：主循环内置执行计时，任何处理耗时超过阈值（默认 10 秒）的插件回调都会触发黄色预警日志，便于定位阻塞协程。
+
+## 2. 插件事件处理规范
+
+### 全流程非阻塞（Non-Blocking）
+
+避免在插件事件回调中使用阻塞的 `time.sleep()` 或同步 `requests` 库，应统一使用异步方案：
+
+```python
+import asyncio
+import httpx
+
+# 正确：使用异步客户端
+async with httpx.AsyncClient() as client:
+    res = await client.get("https://api.example.com/data")
+    data = res.json()
+```
+
+### 异常捕获
+
+避免单个用户的异常输入影响整个插件的运行：
+
+```python
+@bot.on(GroupMessageEvent)
+async def safe_handler(event: GroupMessageEvent):
+    try:
+        # 核心业务
+        await process_business(event)
+    except Exception as e:
+        bot.logger.error(f"[我的插件] 执行异常: {e}", exc_info=True)
+        await bot.send(event, "处理指令时发生异常，请稍后再试。")
+```
+
+### 指令格式匹配
+
+优先使用 `event.pure_text.strip()` 获取纯文本；对于带参数的指令，建议使用前缀切片或正则匹配：
+
+```python
+text = event.pure_text.strip()
+if text.startswith("查询 "):
+    target = text[3:].strip()
+    # 执行后续逻辑...
+```

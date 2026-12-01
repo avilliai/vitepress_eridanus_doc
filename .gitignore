@@ -1,5 +1,9 @@
 # build output
 dist/
+out/
+.next/
+.source/
+next-env.d.ts
 # generated types
 .astro/
 
@@ -34,4 +38,4 @@ __pycache__/
 .idea/
 
 # Cloudflare build copy output
-docs/
+/docs/
