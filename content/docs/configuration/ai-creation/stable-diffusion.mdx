@@ -4,7 +4,7 @@ description: 配置 SD-WebUI / reForge 绘图后端、WD14 识图反推与三大
 ---
 
 <Callout type="info" title="免费接口与多后端并存">
-官方给 Eridanus 用户准备了几个免费接口（网关在 `http://api.apollodorus.xyz/`，去 QQ 群 `1050663831` 就能拿到 API Key）~  
+官方给 Eridanus 用户准备了几个免费接口（网关在 `https://api.apollodorus.xyz/`，去 QQ 群 `1050663831` 就能拿到 API Key）~  
 现在 Eridanus 的绘图体系由 **[ComfyUI（Illustrious）](/docs/configuration/ai-creation/comfyui)**、**Stable Diffusion WebUI** 和 **[GPTImage2（OpenAI 标准）](/docs/configuration/ai-creation/gpt-image2)** 三个对等后端一起撑着，共用同一套 [衣橱系统与人设锚点](/docs/configuration/ai-creation/wardrobe)
 </Callout>
 
@@ -57,7 +57,7 @@ ai绘画:
   内置ai绘画2开关: true              # ModelScope NoobXL 免费生图
 
   sdUrl:
-    - "http://api.apollodorus.xyz"   # 你的 SD-WebUI 地址或网关地址
+    - "https://api.apollodorus.xyz"   # 你的 SD-WebUI 地址或网关地址
   apikey: ""                         # 网关/WebUI API Key
   sd审核和反推api: ""                # WD14 反推插件地址（支持与 sdUrl 共用）
   sd默认启动模型: "waiIllustriousSDXL_v170.safetensors"

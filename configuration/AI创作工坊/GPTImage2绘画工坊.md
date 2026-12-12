@@ -3,7 +3,7 @@
 ::: tip 免费接口
 我们为 Eridanus 用户准备了兼容 OpenAI Images API 标准的 `gptimage2` 网关接口：  
 - 可前往 QQ 群 `1050663831` 获取 API Key  
-- 网关地址：`http://api.apollodorus.xyz/v1`
+- 网关地址：`https://api.apollodorus.xyz/v1`
 :::
 
 Eridanus 已将原有的 `gpt_official`（OpenAI DALL-E）与 `gptimage2` 合并为 **统一的 `gptimage2` 配置入口**，请求与响应全面遵循 OpenAI `/v1/images/generations` 与 `/v1/images/edits` 标准（同时兼容 `b64_json` 与 `url` 返回格式）。
@@ -35,7 +35,7 @@ Eridanus 已将原有的 `gpt_official`（OpenAI DALL-E）与 `gptimage2` 合并
 # 文生图function_calling后端: "gptimage2"
 
 gptimage2:
-  base_url: "http://api.apollodorus.xyz/v1" # 网关 /v1 地址或 OpenAI 官方 https://api.openai.com/v1
+  base_url: "https://api.apollodorus.xyz/v1" # 网关 /v1 地址或 OpenAI 官方 https://api.openai.com/v1
   apikey: "your_gptimage_key_here"          # 接口授权密钥（sk- 开头）
   model: "gpt-image-2.6-sunburst"           # OpenAI 标准图像模型（如 gpt-image-2.6-sunburst / gpt-image-1 / dall-e-3）
   size: "2048x2048"                         # OpenAI 标准尺寸（如 1024x1024、1024x1536、1536x1024、2048x2048、auto）

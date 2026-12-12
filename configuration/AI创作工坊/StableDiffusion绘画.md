@@ -1,7 +1,7 @@
 # Stable Diffusion 本地与云端专业绘图
 
 ::: tip 免费接口与多后端并存
-我们为 Eridanus 用户准备了若干免费接口（网关在 `http://api.apollodorus.xyz/`，可前往 QQ 群 `1050663831` 获取 API Key）。  
+我们为 Eridanus 用户准备了若干免费接口（网关在 `https://api.apollodorus.xyz/`，可前往 QQ 群 `1050663831` 获取 API Key）。  
 当前 Eridanus 绘图体系由 **[ComfyUI（Illustrious）](./ComfyUI工作流绘图.md)**、**Stable Diffusion WebUI** 与 **[GPTImage2（OpenAI 标准）](./GPTImage2绘画工坊.md)** 三大对等后端共同构成，共享同一套 [衣橱系统与人设锚点](./衣橱系统与人设锚点.md)。
 :::
 
@@ -50,7 +50,7 @@ ai绘画:
   内置ai绘画2开关: true              # ModelScope NoobXL 免费生图
 
   sdUrl:
-    - "http://api.apollodorus.xyz"   # 你的 SD-WebUI 地址或网关地址
+    - "https://api.apollodorus.xyz"   # 你的 SD-WebUI 地址或网关地址
   apikey: ""                         # 网关/WebUI API Key
   sd审核和反推api: ""                # WD14 反推插件地址（支持与 sdUrl 共用）
   sd默认启动模型: "waiIllustriousSDXL_v170.safetensors"

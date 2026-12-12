@@ -112,14 +112,14 @@ gpt_sovits:
 表现力很强的一套语音合成模型，需要自己部署或者配好接口~
 
 <Callout type="info">
-Eridanus 开发者的网站 `http://api.apollodorus.xyz/` 提供了不少 Breeze tts 接口配额，可以去群 `1050663831` 申请一下~  
+Eridanus 开发者的网站 `https://api.apollodorus.xyz/` 提供了不少 Breeze tts 接口配额，可以去群 `1050663831` 申请一下~  
 要是自己搭了服务端，把 `connection_mode` 写成 `direct` 再填上 `direct_url` 就能直接连了
 </Callout>
 
 ```yaml
 breeze_tts:
   connection_mode: "gateway"  # 连接模式: "gateway" (走网关需 api_key) 或 "direct" (直连自建服务端无需 api_key)
-  gateway_url: "http://api.apollodorus.xyz"
+  gateway_url: "https://api.apollodorus.xyz"
   direct_url: ""
   api_key: ""
   mode: "breeze_tts"  # 接口模式: "breeze_tts" 或 "openai_speech"  /breeze/tts或/v1/audio/speech

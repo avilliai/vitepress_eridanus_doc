@@ -19,7 +19,7 @@ CoreReply RAG 是专门为 Eridanus 设计的**下一代长期记忆检索增强
 
 以前的群聊 Bot 记东西总是左右为难：
 
-1. **传统向量检索（Naive RAG）**：把聊天记录按固定字数硬生生切块塞进向量库，搜出来经常是缺头少尾的碎片，既费 Token 又容易让我开始说胡话
+1. **传统向量检索（Naive RAG）**：把聊天记录按固定字数硬生生切块塞进向量库，搜出来经常是缺头少尾的碎片，既费 Token 又容易让bot开始说胡话
 2. **传统记忆槽位（Slots / Impression）**：让大模型给每个用户或群维护固定几个槽位（像“基础档案”、“喜好”这种）。结构是挺清楚，但容量就那么点，聊上几十上百天根本装不下，而且每次说话都要把所有槽位全塞进上下文，太占地方啦
 
 **CoreReply RAG 换成了双层混合架构**：
@@ -33,7 +33,6 @@ CoreReply RAG 是专门为 Eridanus 设计的**下一代长期记忆检索增强
 
 ## 记忆是如何注入提示词的？在哪注入的？
 
-经常有人好奇：*“RAG 查出来的记忆到底塞哪去了？怎么有时候看得到，有时候又看不到？”*
 
 ### 1. 注入位置
 
@@ -117,29 +116,25 @@ group:
 
 ### 3. Embedding 向量模型配置
 
-RAG 需要靠 Embedding 模型把文字转成向量，目前支持 **OpenAI 兼容接口** 和 **Cloudflare Workers AI**
+RAG 需要靠 Embedding 模型把文字转成向量，下面有三种接入方案任选其一——**新手最推荐直接抄「方案 C（官方免费鸡蛋）」**，不用自己折腾 Cloudflare 或本地部署~
 
-#### 方案 A：使用 OpenAI 兼容接口（推荐，比如官方免费接口或本地模型）
+#### 方案 A：使用自建 / 第三方 OpenAI 兼容接口（聚合站、硅基流动、本地 vLLM / Ollama）
 
 ```yaml
 embedding:
   provider: openai
-  base_url: http://api.apollodorus.xyz/v1  # 接口地址（注意末尾不带 /chat/completions）
+  base_url: https://你的接口域名/v1  # 接口根地址（末尾带 /v1，不带 /embeddings）
   endpoint: embeddings
-  model: qwen3-embedding-4b  # 推荐模型：qwen3-embedding-4b
-  dimensions: 2560  # qwen3-embedding-4b 的向量维度为 2560
-  api_key: '你的APIKey'  # 可在交流群 1050663831 获取开发者提供的免费接口 Key
-  api_key_env: MAI_RAG_API_KEY  # 可选：优先从该环境变量读取 Key
+  model: qwen3-embedding-4b          # 替换为你所选模型，如 text-embedding-3-small / BAAI/bge-m3
+  dimensions: 2560                   # 仅参与命名空间隔离，填写该模型的实际维度（如 2560 / 1536 / 1024）
+  api_key: '你的APIKey'
   timeout_seconds: 15
   query_instruction: Given a conversation query, retrieve relevant past conversations and memories
 ```
 
-<Callout type="info" title="免费资源支持">
-Eridanus 官方网关 `http://api.apollodorus.xyz/` 提供了免费的 `qwen3-embedding-4b` 向量化模型~  
-如果你用第三方聚合站或者本地部署的 `vLLM` / `Ollama`，把 `base_url`、`model`、`dimensions` 改成对应的参数就行
-</Callout>
+> 提示：不同模型是否需要 `query_instruction` 取决于模型文档（如 Qwen3-Embedding 推荐保留查询指令，BGE-M3 / OpenAI `text-embedding-3-*` 可直接留空 `''`）。
 
-#### 方案 B：使用 Cloudflare Workers AI（免费 Qwen3-Embedding-0.6B / BGE-M3）
+#### 方案 B：使用 Cloudflare Workers AI（自备 CF 账号直连）
 
 `不知道怎么拿这个的话问下你的 GPT 就行，CF 给的每日配额完全够用~`
 
@@ -159,6 +154,50 @@ embedding:
 3. 点右上角 `REST API`
 4. 创建 api token，顺手把 account id 复制出来
 5. 填进配置文件对应项里就搞定啦
+
+#### 方案 C：使用 Eridanus 官方免费网关（免费鸡蛋，推荐！）
+
+<Callout type="info" title="免费鸡蛋（官方 OpenAI 标准 Embedding 接口）">
+不想自己申请 Cloudflare 或部署本地模型？Eridanus 官方网关 **`https://api.apollodorus.xyz/`** 已经搭好了 Cloudflare 多账号轮询池，直接以 **OpenAI 标准协议** 对外提供免费向量接口（已支持 HTTPS）：
+
+1. 前往 QQ 开发群 **`1050663831`** 获取免费 API Key（或访问 `https://api.apollodorus.xyz/` 查看接口与配额）。
+2. 在 `run/core_reply/rag.yaml`（或 WebUI `core_reply 新版ai对话.rag`）的 `embedding` 区块中，直接复制下面两套配置之一即可：
+
+| 模型名 (`model`) | 维度 (`dimensions`) | `query_instruction` 填法 | 适用建议 |
+| :--- | :--- | :--- | :--- |
+| **`qwen3-embedding-0.6b`**（推荐） | `1024` | `"Instruct: Given a conversation query, retrieve relevant past conversations and memories\nQuery"` | 默认首选，中文聊天与长期事实召回更准 |
+| **`bge-m3`** | `1024` | `''`（留空） | 经典多语言模型，响应极快、无需指令前缀 |
+</Callout>
+
+**使用 `qwen3-embedding-0.6b`（推荐，直接复制）**：
+
+```yaml
+embedding:
+  provider: openai
+  base_url: https://api.apollodorus.xyz/v1   # 官方 HTTPS 网关地址（带 /v1，不带 /embeddings）
+  endpoint: embeddings
+  model: qwen3-embedding-0.6b
+  dimensions: 1024                           # 必填 1024，用于和其他维度模型隔离命名空间
+  api_key: 'sk-你的网关APIKey'                # 填入群 1050663831 / 官网获取的 sk- 开头 Key
+  timeout_seconds: 30                        # 建议 30 秒，留足网关多账号故障切换余量
+  query_instruction: "Instruct: Given a conversation query, retrieve relevant past conversations and memories\nQuery"
+```
+
+**或者使用 `bge-m3`**：
+
+```yaml
+embedding:
+  provider: openai
+  base_url: https://api.apollodorus.xyz/v1
+  endpoint: embeddings
+  model: bge-m3
+  dimensions: 1024
+  api_key: 'sk-你的网关APIKey'
+  timeout_seconds: 30
+  query_instruction: ''                      # BGE-M3 不需要指令前缀，留空即可
+```
+
+> **配额与迁移提速小贴士**：官方网关单次请求最多支持批量 50 条文本；如果是从旧模型切过来需要重建大量历史记忆，顺手把 `index.batch_size` 调到 `32`～`50`，既省每日配额又能几分钟重建完索引~
 
 <Callout type="info" title="跨向量模型 / 跨服务商自动迁移">
 不同 Embedding 模型的向量空间互不兼容，Eridanus 会按 `(provider, account_id/base_url, model)` 生成 `namespace` 隔离存储。
@@ -346,11 +385,14 @@ group:
   #....演示需要，隐藏了其他配置项.....
   observe_untriggered: true  # 旁观消息也做语义分析并参与检索，但绝不替群友抢答
 embedding:
-  provider: openai  # cloudflare: Workers AI；openai: 兼容接口 / 本地 Embedding 服务
-  base_url: http://api.apollodorus.xyz/v1
+  provider: openai  # openai: 官方免费网关 / 兼容接口；cloudflare: 直连 Workers AI
+  base_url: https://api.apollodorus.xyz/v1
   endpoint: embeddings
-  model: qwen3-embedding-4b
-  api_key: ''
+  model: qwen3-embedding-0.6b
+  dimensions: 1024
+  api_key: 'sk-你的网关APIKey'
+  timeout_seconds: 30
+  query_instruction: "Instruct: Given a conversation query, retrieve relevant past conversations and memories\nQuery"
   #....演示需要，隐藏了其他配置项.....
 archive:
   private_turns: 6  # 每6轮完整用户/Bot对话归档一次并抽取Mem0原子事实

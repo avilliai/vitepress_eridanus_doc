@@ -90,13 +90,13 @@ gpt_sovits:
 强大的语音合成模型，需自行部署/配置
 
 ::: tip
-Eridanus开发者的网站`http://api.apollodorus.xyz/` 提供了一定量的Breeze tts接口配额，可前往群`1050663831`申请。   
+Eridanus开发者的网站`https://api.apollodorus.xyz/` 提供了一定量的Breeze tts接口配额，可前往群`1050663831`申请。   
 自部署服务端`connection_mode`填写为`direct`并配置`direct_url`即可使用。
 :::
 ```yaml
 breeze_tts:
   connection_mode: "gateway"  # 连接模式: "gateway" (走网关需 api_key) 或 "direct" (直连自建服务端无需 api_key)
-  gateway_url: "http://api.apollodorus.xyz"
+  gateway_url: "https://api.apollodorus.xyz"
   direct_url: ""
   api_key: ""
   mode: "breeze_tts"  # 接口模式: "breeze_tts" 或 "openai_speech"  /breeze/tts或/v1/audio/speech

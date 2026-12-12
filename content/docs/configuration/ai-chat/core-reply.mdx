@@ -42,7 +42,7 @@ llm:
     api_keys:
       - xxx
     model: gemini-2.5-pro
-    base_url: http://api.apollodorus.xyz/v1
+    base_url: https://api.apollodorus.xyz/v1
 ```
 
 在 `api_keys` 里填好你的 `apikey`，`base_url` 就填基础地址，别把后面的 `/chat/completions` 也带进去哦  
@@ -51,7 +51,7 @@ llm:
 <Callout type="info" title="免费接口">
 官方给 Eridanus 用户准备了几个免费接口，里面就包含 `llm api`~  
 去 QQ 群 `1050663831` 就能领到  
-网关地址在 `http://api.apollodorus.xyz/`
+网关地址在 `https://api.apollodorus.xyz/`
 </Callout>
 
 <Callout type="info" title="进阶配置">
@@ -66,7 +66,7 @@ Eridanus 用的是多模型协作架构，上面填好了主回复模型，接�
 trigger_llm:   #ai判断是否触发
   enable: true
   api_key: ""
-  base_url: "http://api.apollodorus.xyz/v1"   # 可以去我们的开发群1050663831获取免费apikey。
+  base_url: "https://api.apollodorus.xyz/v1"   # 可以去我们的开发群1050663831获取免费apikey。
   model: ""              # 填入你用于判断的廉价/快速模型
   stream: true
   whitelist_enabled: true  # 是否启用白名单模式，启用后只有在白名单中的群聊才会触发ai回复

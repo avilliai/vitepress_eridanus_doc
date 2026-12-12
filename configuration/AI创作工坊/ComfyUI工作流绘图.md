@@ -3,7 +3,7 @@
 ::: tip 免费算力网关接入
 我们为 Eridanus 用户提供可直连的云端 ComfyUI api：  
 - **获取 API Key**：前往开发 QQ 群 `1050663831` 在网关面板申请 `sk-` 密钥  
-- **网关地址**：`http://api.apollodorus.xyz/comfyui`（或直接填写 `http://api.apollodorus.xyz`）
+- **网关地址**：`https://api.apollodorus.xyz/comfyui`（或直接填写 `https://api.apollodorus.xyz`）
 :::
 
 Eridanus 已将 ComfyUI 默认底模切换为二次元光辉系列 **WAI-NSFW-Illustrious v17.0（SDXL）**，并原生支持与 [衣橱系统](./衣橱系统与人设锚点.md) 联动、`<lora:模型名:权重>` 自动提取串联、`pixel_shuffle` 加密图像本地无损解密，以及对等用于自然对话生图和 QQ 空间动态配图。
@@ -37,7 +37,7 @@ Eridanus 已将 ComfyUI 默认底模切换为二次元光辉系列 **WAI-NSFW-Il
 文生图function_calling后端: "comfyui"
 
 comfyui:
-  url: "http://api.apollodorus.xyz/comfyui"   # 或直接填 http://api.apollodorus.xyz
+  url: "https://api.apollodorus.xyz/comfyui"   # 或直接填 https://api.apollodorus.xyz
   apikey: "sk-xxxxxxxxxxxxxxxxxxxxxxxx"        # 网关 API Key（请求头自动附带 Bearer Token）
   comfyui画图: true
   default_ckpt: "waiIllustriousSDXL_v170.safetensors"

@@ -1,7 +1,7 @@
 ﻿# QQ 空间自动动态
 
 ::: tip 免费鸡蛋
-我们为 Eridanus 用户准备了可直连的云端生图网关（支持 ComfyUI、GPTImage2 与 Stable Diffusion），可前往 QQ 群 `1050663831` 获取 API Key，网关地址为 `http://api.apollodorus.xyz/`。
+我们为 Eridanus 用户准备了可直连的云端生图网关（支持 ComfyUI、GPTImage2 与 Stable Diffusion），可前往 QQ 群 `1050663831` 获取 API Key，网关地址为 `https://api.apollodorus.xyz/`。
 :::
 
 QQ 空间插件为 Bot 赋予了极具活人感的空间互动能力：结合 LLM 根据时间线与节日节气生成生活动态说说，**统一从衣橱系统（`wardrobe`）读取角色外貌与服饰设定、从 `ai_generated_art` 读取绘图后端配置（支持 ComfyUI / SD / GPTImage2 对等生图）**，并定时巡检好友评论进行拟人化回复。
