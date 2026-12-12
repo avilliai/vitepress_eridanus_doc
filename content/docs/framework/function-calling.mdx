@@ -134,7 +134,7 @@ async def clear_chat_history(bot: ExtendBot, event, config: YAMLManager):
     await bot.send(event, "好的，对话记录已清除～")
 ```
 
-## 4. 返回值设计与 CoreReply 二次调用
+## 4. 返回值及二次调用
 
 工具执行完毕后是否触发 AI 二次回复，由函数返回值决定：
 

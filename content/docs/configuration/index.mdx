@@ -1,5 +1,5 @@
 ---
-title: 部署与安全须知
+title: 部署安全须知
 description: 带我回家之前先约法三章，密钥防泄露、权限等级、代理和指令格式都得记牢
 ---
 
@@ -29,7 +29,7 @@ Eridanus 内部有一套挺严格的用户等级体系：
 像黑白名单管理、全群广播通知、强制退群、重启与垃圾回收这类大杀器指令，代码里都卡死了必须 `1000` 级权限
 平时别随便把不熟的人拉到高权限，不然把群玩坏了可别来找我哭~
 
-## 3. 网络环境与代理规范
+## 3. 代理设置
 
 因为 Eridanus 接了不少国际上的二次元和 AI 服务（比如 Google Gemini、NovelAI、Iwara、SauceNAO、Telegram 等）：
 - 如果你的服务器在国内大陆网络环境，记得在 `run/common_config/basic_config.yaml` 里配好可用的 `proxy`（HTTP/SOCKS5）

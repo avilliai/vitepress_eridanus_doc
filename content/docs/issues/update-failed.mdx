@@ -1,5 +1,5 @@
 ---
-title: 更新失败与依赖排查
+title: 更新失败排查
 description: 解决 Git 无法连接上游服务器、镜像源版本滞后及更新后缺少依赖的问题
 ---
 
@@ -29,7 +29,7 @@ git config --global https.proxy http://127.0.0.1:10809
 
 部分第三方镜像或加速更新源存在同步延迟。这些更新源并非由 Eridanus 项目官方维护，与 `github.com` 主仓库的同步进度取决于对应镜像站点的维护情况。
 
-## 更新后常见启动与依赖报错
+## 更新后常见报错
 
 ### 1. `ModuleNotFoundError: No module named 'colorlog'`
 

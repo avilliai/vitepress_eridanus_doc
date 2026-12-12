@@ -1,5 +1,5 @@
 ---
-title: 启动与更新问题排查
+title: 常见问题排查
 description: 常见环境缺失、Git 更新冲突、协议连接失败与 WebUI 访问排查
 ---
 
@@ -38,7 +38,7 @@ winget install OpenJS.NodeJS.LTS
 
 ---
 
-## 二、无损更新与配置合并
+## 二、更新失败 / 配置合并
 
 Eridanus 自带配置合并脚本 `tool.py`，更新时会自动把旧配置备份为 `.bak`，只补入新版本增加的字段，你改过的 Key 和开关都会保留。
 
@@ -97,7 +97,7 @@ git_update_source: 1
 
 ---
 
-## 四、启动与连接排查
+## 四、启动 / 连接排查
 
 ### 1. `ModuleNotFoundError: No module named ...`
 

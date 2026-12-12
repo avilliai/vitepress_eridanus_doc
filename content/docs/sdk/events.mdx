@@ -1,5 +1,5 @@
 ---
-title: 事件系统与模型
+title: 事件模型
 description: developTools 中各类 Pydantic 事件模型的字段定义与监听示例
 ---
 
@@ -7,7 +7,7 @@ description: developTools 中各类 Pydantic 事件模型的字段定义与监�
 
 以下列出各类事件模型的字段定义及常见监听示例。
 
-## 基础模型与消息发送者
+## 基础事件 / 发送者模型
 
 在消息事件中，最常使用到的基础模型是消息发送者 `Sender` 与引用回复 `Reply`：
 
@@ -281,7 +281,7 @@ async def auto_approve_friend(event: FriendRequestEvent):
     await bot.handle_friend_request(flag=event.flag, approve=True, remark="自动通过")
 ```
 
-### 2. 加群与邀请请求：`GroupRequestEvent`
+### 2. 加群 / 邀请请求：`GroupRequestEvent`
 
 ```python
 class GroupRequestEvent(RequestEvent):
@@ -310,7 +310,7 @@ async def handle_group_req(event: GroupRequestEvent):
             await bot.set_group_add_request(flag=event.flag, approve=False, reason="入群暗号错误")
 ```
 
-## 生命周期与元事件 (`MetaEvent`)
+## 元事件 (`MetaEvent`)
 
 元事件用于反馈机器人底层与协议端的连接及运行状态：
 

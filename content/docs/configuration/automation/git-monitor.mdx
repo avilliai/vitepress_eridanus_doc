@@ -1,5 +1,5 @@
 ---
-title: Git 更新监控与提醒
+title: Git 仓库监控
 description: 后台巡检仓库提交、手动检查更新指令以及通过对话触发自动更新重启
 ---
 
@@ -7,7 +7,7 @@ description: 后台巡检仓库提交、手动检查更新指令以及通过对�
 
 这个模块是 Eridanus 内置的仓库版本巡检守护进程，在后台默默周期性跑 `git fetch`，对比本地和远程分支，一发现新 Commit 就解析提交日志，还能叫上 CoreReply 核心给 Master 发私聊汇报
 
-## 源码入口与核心配置
+## 配置文件
 
 - **代码入口**：`run/git_update_notifier/main.py`
 - **配置文件路径**：`run/git_update_notifier/config.yaml`

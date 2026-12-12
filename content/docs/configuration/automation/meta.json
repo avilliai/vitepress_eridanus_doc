@@ -1,5 +1,5 @@
 {
-  "title": "自动化与系统任务",
+  "title": "定时任务 / 自动化",
   "pages": [
     "dynamic-tasks",
     "git-monitor",

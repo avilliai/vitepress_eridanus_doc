@@ -75,7 +75,7 @@ def build_workflow(prompt_text: str, negative_text: str, width: int = 832, heigh
     return workflow
 ```
 
-## 第三步：调度任务与图片回传
+## 第三步：提交任务并回传图片
 
 通过 ComfyUI 标准 HTTP 接口提交 Prompt 并轮询 `/history/{prompt_id}` 等待结果：
 

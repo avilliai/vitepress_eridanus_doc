@@ -1,5 +1,5 @@
 ---
-title: 公共工具库与 Util 门面
+title: 公共工具库（Util）
 description: 使用 framework_common/ToolKits 中的 Util 单例门面类及统一日志、依赖热装与内存监控工具
 ---
 
@@ -73,7 +73,7 @@ util = Util() # 直接实例化即可获取全局单例
 
 ## 2. 四大子处理器 API
 
-### `util.network`：网络请求与下载（`NetworkProcessor`）
+### `util.network`：网络请求 / 下载（`NetworkProcessor`）
 
 封装了基于 `httpx` 的异步 HTTP 客户端，内置 UA 池与代理支持：
 
@@ -98,7 +98,7 @@ save_path = await util.network.download_file(
 )
 ```
 
-### `util.image`：图像处理与转换（`ImageProcessor`）
+### `util.image`：图像处理（`ImageProcessor`）
 
 - `await util.image.Image2Base64(url) -> str`：支持传入网络 URL、本地路径或 Data URI，自动下载并编码为 Base64 字符串。
 - `await util.image.download_img(url, path=None, gray_layer=False, proxy=None, headers=None) -> str`：下载图片并保存至目标路径；当 `gray_layer=True` 时，通过 Pillow 将图片转为灰度/黑白处理。
@@ -114,7 +114,7 @@ local_img = await util.image.download_img(
 )
 ```
 
-### `util.file`：文件压缩与音视频合并（`FileProcessor`）
+### `util.file`：文件压缩 / 音视频合并（`FileProcessor`）
 
 - `util.file.sanitize_filename(name, replacement="_") -> str`：剔除并替换 Windows/Linux 路径中的非法字符（`\ / : * ? " < > |`）。
 - `util.file.compress_files(sources, output_dir, zip_name="archive.zip")`：将单个文件或多个目录打包为标准 ZIP 归档。
@@ -139,7 +139,7 @@ merged_wav = util.file.merge_audio_files(
 await bot.send(event, Record(file=merged_wav))
 ```
 
-### `util.text`：随机字符与多源翻译（`TextProcessor`）
+### `util.text`：文本工具 / 翻译（`TextProcessor`）
 
 - `util.text.generate_random_str(length: int = 6) -> str`：生成指定长度的字母数字随机串。
 - `await util.text.translate(text, mode="ZH_CN2JA") -> str`：多源容灾翻译，优先使用高速 API，遇限流时自动切换备用节点。
@@ -181,7 +181,7 @@ from framework_common.utils.install_and_import import install_and_import
 cloudscraper = install_and_import("cloudscraper")
 ```
 
-### 内存监控与回收：`GCTool` 与 `MemoryMonitor`
+### 内存回收：`GCTool` / `MemoryMonitor`
 
 用于排查长时间挂机或大图渲染后的内存占用情况并触发回收：
 

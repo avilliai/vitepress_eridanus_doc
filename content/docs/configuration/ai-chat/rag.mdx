@@ -1,6 +1,6 @@
 ---
 title: RAG 长期记忆系统
-description: 配置 CoreReply RAG 长期记忆、Embedding 模型与检索调优参数
+description: CoreReply RAG 长期记忆、Embedding 接口、检索参数配置
 ---
 
 <Callout type="info" title="外部文档知识库">
@@ -30,7 +30,7 @@ CoreReply RAG 用来存储和检索机器人的长期聊天记忆，包含**原�
 
 ---
 
-## 记忆的注入位置与格式
+## 记忆注入到哪里
 
 每次生成回复前，`run/core_reply/service/prompt_builder.py` 会将检索到的记忆拼接到 **System Prompt** 中，位置在人设设定下方、近期对话历史上方。
 
@@ -65,7 +65,7 @@ CoreReply RAG 用来存储和检索机器人的长期聊天记忆，包含**原�
 
 编辑 `run/core_reply/rag.yaml`（或在 WebUI 打开 `core_reply 新版ai对话.rag`）。
 
-### 1. 总开关与接入模式
+### 1. 总开关
 
 ```yaml
 enable: true  # 开启 RAG 长期记忆
@@ -73,14 +73,14 @@ integration_mode: replace  # 可选 replace 或 augment
 db_path: data/dataBase/mai_rag_memory.db  # SQLite 数据库路径
 ```
 
-<Callout type="info" title="replace 与 augment 的区别">
+<Callout type="info" title="replace / augment 怎么选">
 - **`replace`（推荐）**：回复时只注入 RAG 检索结果，停用旧的 Slots 和 Impression 注入，省 Token 且能减少模型反复念叨固定槽位的问题（原有 Slots / Impression 数据仍会保留，不会删除）。
 - **`augment`**：同时注入 RAG 与旧的 Slots / Impression，适合过渡期两边并存，但上下文开销更大。
 </Callout>
 
 ---
 
-### 2. 私聊与群聊范围
+### 2. 生效范围
 
 ```yaml
 private:
@@ -194,7 +194,7 @@ embedding:
 
 ---
 
-### 4. 对话归档与事实提取
+### 4. 对话归档
 
 ```yaml
 archive:
@@ -212,7 +212,7 @@ archive:
 
 ---
 
-### 5. 检索与预算调优
+### 5. 检索参数调优
 
 ```yaml
 retrieval:
@@ -230,7 +230,7 @@ retrieval:
 
 如果觉得召回的记忆偏少，优先调三个参数：**加大 `top_k`、降低 `min_similarity`、加大 `max_prompt_chars`**。
 
-| 参数名 | 默认值 | 作用与调节建议 |
+| 参数名 | 默认值 | 说明 |
 | :--- | :--- | :--- |
 | **`top_k`** | `8` | 候选总条数上限。群聊中名额会被当前发言人、在场群友、群历史和 Bot 经历平分；觉得当前用户记忆偏少时可调至 `16~20` |
 | **`min_similarity`** | `0.35` | 相似度门槛（`0.0 ~ 1.0`）。值越高越严格；用 `qwen3-embedding-0.6b` 想多带出个人背景时可降到 `0.28~0.30`；用 `bge-m3` 建议设 `0.40~0.45` |
@@ -339,7 +339,7 @@ archive:
 
 ---
 
-## 省配额与防刷机制
+## 省配额机制
 
 1. **批量合并请求**：同一归档周期产生的对话片段与事实会经过 1 秒防抖合并为单次批量请求（默认 `batch_size: 16`，官方网关可设至 `32~50`）。
 2. **向量复用**：已入库且文本未变化的事实只更新时间戳，直接复用已有向量，不重复调用 Embedding 接口。

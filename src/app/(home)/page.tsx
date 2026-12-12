@@ -18,7 +18,7 @@ const features = [
   },
   {
     icon: Clock,
-    title: '动态定时与跨时区调度',
+    title: '动态定时调度',
     desc: '基于用户所在城市自动换算时区推送问候；支持自然语言创建提醒与定时插件任务，并通过 SQLite 持久化存储。',
     href: '/docs/configuration/automation/dynamic-tasks',
   },
@@ -30,7 +30,7 @@ const features = [
   },
   {
     icon: Gamepad2,
-    title: 'ACG 与媒体工具集',
+    title: 'ACG / 媒体工具集',
     desc: '涵盖 Steam 动态播报、明日方舟/米游社/绝区零签到、雀魂战绩查询、多平台视频解析及 Bangumi/JM/ASMR/Z-Library 检索。',
     href: '/docs/configuration/acg/bangumi',
   },
