@@ -28,7 +28,6 @@ CoreReply RAG 是专为 Eridanus 架构设计的**下一代长期记忆检索增
 
 ## 记忆是如何注入提示词的？在哪注入的？
 
-许多用户好奇：*“RAG 查出来的记忆究竟放在哪里了？为什么有时候看得到，有时候看不到？”*
 
 ### 1. 注入位置
 RAG 记忆是在生成 Bot 回复前，由 `run/core_reply/service/prompt_builder.py` 动态注入到 **System Prompt（系统提示词）** 内部的。\
