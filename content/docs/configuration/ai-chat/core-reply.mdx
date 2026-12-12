@@ -68,18 +68,36 @@ trigger_llm:   #ai判断是否触发
   api_key: ""
   base_url: "http://api.apollodorus.xyz/v1"   # 可以去我们的开发群1050663831获取免费apikey。
   model: ""              # 填入你用于判断的廉价/快速模型
-  stream: True
+  stream: true
   whitelist_enabled: true  # 是否启用白名单模式，启用后只有在白名单中的群聊才会触发ai回复
   whitelist:
     - 1050663831
-  ignore_prefixes:  # 以这些字符串开头的消息将跳过 trigger_llm 判断，不触发AI回复流程
-    - "/"
-    - "#"
-  reply_max_chars: 150 #插嘴最多回复字数
+  # 纯指令过滤名单已拆分至独立配置文件: run/core_reply/trigger_filter.yaml（支持热重载）
+  reply_max_chars: 1500 #插嘴最多回复字数
   reply_max_segments: 4 #插嘴最多回几句
 ```
 
 填法和上面主模型一模一样~
+
+### 纯指令过滤（`trigger_filter.yaml`）
+
+为了避免你在群里发 `下载视频`、`JM下载123456`、`原神便签` 这类纯插件指令时，插件执行一次、`trigger_llm` 又跟着插一次嘴，过滤名单已单独拆到 **`run/core_reply/trigger_filter.yaml`**（WebUI 里对应 `core_reply 新版ai对话.trigger_filter`，保存即热重载）：
+
+```yaml
+enable: true          # 是否启用纯指令过滤总开关
+ignore_prefixes:      # 前缀过滤（不区分英文大小写），如 "/"、"#"、"下载视频"、"画 "
+  - "/"
+  - "#"
+  - "下载视频"
+ignore_exact:         # 精确过滤（去首尾空格完全匹配，避免误伤日常聊天），如 "帮助"、"签到"、"搜图"
+  - "帮助"
+  - "菜单"
+ignore_patterns:      # 正则过滤（匹配组合类纯指令），如验车、发言排行、米游社/森空岛指令等
+  - "^验车\\s*\\d*$"
+```
+
+- 仅拦截**群聊未 `@bot`** 的消息，命中后仍会正常记入群聊上下文，但不开聚合窗口、不消耗 `trigger_llm` token。
+- 显式 **`@bot`**（走函数调用）和**私聊**对话不受影响。
 
 ### 想要在群内自动插话
 
@@ -364,8 +382,14 @@ mcp:  # MCP stdio server 配置。启动后会把 MCP tools 暴露为 mcp__serve
 ## 指令
 
 ```yaml
-/clear   #清除对话上下文
-/clear rag  #清除RAG
-/clear slots  #清除记忆槽位
-/clear impression  #清除impression
+/clear                        # 清除当前对话上下文（支持 @某人/QQ号）
+/clearall                     # 清除全部会话记录（主人）
+/init                         # 重置当前用户跨群会话（全量用 /initall）
+/clear rag                    # 清除本群/私聊或指定用户的 RAG 记忆
+/clear slots                  # 清除个人记忆槽位（可跟 global 或 group）
+/clear impression             # 清除个人主观印象（可跟 group）
+/showmemory                   # 查看个人槽位（全局 /showglobalmemory、群 /showgroupmemory）
+/rag status                   # 查看 RAG 命名空间与索引进度（主人）
+/rag migrate                  # 跨模型无损迁移历史 RAG 记忆（清理旧空间用 /rag clean，主人）
+/reload all                   # 热重载全部插件（仅 master.id 主人可触发）
 ```

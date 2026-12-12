@@ -133,24 +133,28 @@ Eridanus 官方网关 `http://api.apollodorus.xyz/` 为用户提供了免费的 
 如果你使用第三方聚合站或本地部署的 `vLLM` / `Ollama`，只需将 `base_url`、`model`、`dimensions` 修改为对应参数即可。
 :::
 
-#### 方案 B：使用 Cloudflare Workers AI（免费 BGE-M3）
+#### 方案 B：使用 Cloudflare Workers AI（免费 Qwen3-Embedding-0.6B / BGE-M3）
 `你可以问你的gpt怎么获取这个东西，cf提供的每日配额是完全足够的`
 ```yaml
 embedding:
   provider: cloudflare
   cloudflare:
     account_id: 你的Cloudflare账户ID
-    model: '@cf/baai/bge-m3'
+    model: '@cf/qwen/qwen3-embedding-0.6b'  # 可选 @cf/qwen/qwen3-embedding-0.6b 或 @cf/baai/bge-m3（均为 1024 维）
     api_token: 你的CloudflareToken
-    api_token_env: CLOUDFLARE_API_TOKEN
     timeout_seconds: 30
-    query_instruction: ''
+    query_instruction: ''  # BGE-M3 留空；Qwen3-0.6B 中文口语场景留空通常分数更高，也可按需填写指令前缀
 ```
 1.进入控制台 https://dash.cloudflare.com/
 2.点击左侧AI-Workers AI
 3.点右上角 REST API
 4.创建api token，复制account id
 5.填入配置文件对应配置项
+
+::: tip 跨向量模型 / 跨服务商自动迁移
+不同 Embedding 模型的向量空间互不兼容，Eridanus 按 `(provider, account_id/base_url, model)` 生成 `namespace` 隔离存储。
+`index.auto_migrate_namespace: true`（默认开启）会在切换模型重启且新命名空间为空时，自动跨所有历史命名空间去重并无损复制有效记忆至当前命名空间（保留旧数据可回滚），随后由后台 `_index_worker` 自动重建向量；也可随时由主人通过 `/rag status`、`/rag migrate`、`/rag migrate clean` 查看、手动迁移或清理旧命名空间。
+:::
 
 ---
 
@@ -354,8 +358,11 @@ CoreReply RAG 在架构底层实现了严苛的**防刷与成本保护措施**�
 
 | 指令 | 作用域 | 权限说明 | 作用 |
 | :--- | :--- | :--- | :--- |
-| `/clearrag` 或 `清除RAG记忆` | 私聊 | 发送者本人 | 清理发送者在私聊中的所有 RAG 历史记忆 |
-| `/clearrag` 或 `清除RAG记忆` | 群聊 | 群主 / 管理员 / Bot主人 | 清理当前群聊的所有 RAG 记忆与本群事实 |
+| `/clear rag` / `/clearrag` / `清除RAG记忆` | 私聊 | 发送者本人 | 清理发送者在私聊中的所有 RAG 历史记忆 |
+| `/clear rag` / `/clearrag` / `清除RAG记忆` | 群聊 | 群主 / 管理员 / Bot主人 | 清理当前群聊的所有 RAG 记忆与本群事实（主人可附带 `@某人/QQ号` 清理指定用户） |
+| `/rag status`（别名 `/rag状态`） | 群聊 / 私聊 | Bot 主人 | 查看当前向量模型、命名空间已索引/待索引进度与历史命名空间列表（若初始化失败会直接显示具体原因） |
+| `/rag migrate`（别名 `/迁移rag`） | 群聊 / 私聊 | Bot 主人 | 将库中所有历史命名空间的有效记忆去重无损复制迁入当前命名空间并后台重建向量（原地迁移可用 `/rag migrate move`） |
+| `/rag migrate clean`（别名 `/rag clean`） | 群聊 / 私聊 | Bot 主人 | 清理其他历史命名空间的旧数据释放体积（当前空间仍有待索引记录时会自动拦截防误删） |
 
 ### 数据库维护
 所有向量与结构化记忆均保存在单文件 SQLite 数据库中：`data/dataBase/mai_rag_memory.db`。  

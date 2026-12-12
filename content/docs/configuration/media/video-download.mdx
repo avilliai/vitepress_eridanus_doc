@@ -19,6 +19,10 @@ Eridanus 的媒体解析由 `youtube.py`、`Link_parsing.py` 和 `cloud_music_pa
 配置片段如下：
 
 ```yaml
+bili_dynamic:
+  x_send_gif_as_file: true   # 下载 X(Twitter) GIF 时，在 Image 预览后附加以 File 格式上传原 GIF 文件
+  x_send_img_as_file: false  # 下载 X(Twitter) 图片时，是否在 Image 预览后附加以 File 格式上传原图
+
 网易云卡片:
   enable: false        # 是否绘制网易云歌曲分享精美卡片
   解析自带音频下载url: false # 是否附带音频下载文件（涉及版权，仅私用）
@@ -39,10 +43,15 @@ Eridanus 的媒体解析由 `youtube.py`、`Link_parsing.py` 和 `cloud_music_pa
 | :--- | :--- | :--- |
 | `/yt音频 <URL>` | `/yt音频 https://youtu.be/xxxxxx` | 解析并提取 YouTube/B站等音轨，以语音或文件形式发送 |
 | `/yt视频 <URL>` | `/yt视频 https://youtu.be/xxxxxx` | 解析并下载对应视频文件回传（受权限等级控制） |
-| `下载视频 <URL>` | `下载视频 https://v.douyin.com/xxxx/` | 针对抖音/快手/B站等短视频链接进行去水印解析与文件回传 |
-| `下载图片 <URL>` | `下载图片 https://t.bilibili.com/xxxx` | 嗅探动态或图文链接中的全部高清原图打包发送 |
+| `下载视频 [URL]` | `下载视频 https://v.douyin.com/xxxx/` | 针对抖音/B站/X 等视频链接下载回传；解析后可直接发 `下载视频` 或引用链接发送 |
+| `下载图片 [URL]` | `下载图片 https://t.bilibili.com/xxxx` | 嗅探动态或图文链接中的高清原图；X 动图默认自动附带原 GIF 文件 |
+| `下载音频 [URL]` | `下载音频` | 提取刚解析或引用链接中的音频并发送 |
 | `网易云下载 <歌曲ID/链接>` | `网易云下载 186016` | 解析指定网易云歌曲并回传音频文件 |
 | `网易云解析` / `wyy下载` / `网易云歌曲下载` | 同上 | 匹配网易云音乐关键词快速解析 |
+
+<Callout type="info" title="B 站下载直连优先与 CDN 自动回退">
+B 站视频/音频下载默认**优先直连**（不走系统环境变量代理，除非显式传入代理），并在主源连接失败时自动轮询 `backupUrl` 与官方 UPOS 镜像源，大幅降低国内网络下的连接失败率。
+</Callout>
 
 <Callout type="warn" title="注意触发条件">
 可不是在群里随便发个链接就会自动下载哦！源码里对 `下载视频`、`下载图片`、`/yt音频` 这些指令有严格的前缀检测，必须老老实实带上指令才行

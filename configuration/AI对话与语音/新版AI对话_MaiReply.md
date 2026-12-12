@@ -60,17 +60,21 @@ trigger_llm:   #ai判断是否触发
   api_key: ""
   base_url: "http://api.apollodorus.xyz/v1"   # 可以去我们的开发群1050663831获取免费apikey。
   model: ""              # 填入你用于判断的廉价/快速模型
-  stream: True
+  stream: true
   whitelist_enabled: true  # 是否启用白名单模式，启用后只有在白名单中的群聊才会触发ai回复
   whitelist:
     - 1050663831
-  ignore_prefixes:  # 以这些字符串开头的消息将跳过 trigger_llm 判断，不触发AI回复流程
-    - "/"
-    - "#"
-  reply_max_chars: 150 #插嘴最多回复字数
+  # 纯指令过滤名单已拆分至独立配置文件: run/core_reply/trigger_filter.yaml（支持热重载）
+  reply_max_chars: 1500 #插嘴最多回复字数
   reply_max_segments: 4 #插嘴最多回几句
 ```
 和上一步同样的配置规则。
+
+### 纯指令过滤（`trigger_filter.yaml`）
+为避免群聊发送 `下载视频`、`JM下载123456`、`原神便签` 等纯插件指令时被 `trigger_llm` 重复触发，纯指令过滤名单已拆分至独立文件 **`run/core_reply/trigger_filter.yaml`**（WebUI 中对应 `core_reply 新版ai对话.trigger_filter`，保存即热重载）：
+- `enable`: 总开关（默认 `true`）。
+- `ignore_prefixes` / `ignore_exact` / `ignore_patterns`: 分别支持前缀、精确与正则过滤。
+- 仅过滤**群聊未 `@bot`** 的纯指令，命中后仍写入上下文但不触发 `trigger_llm`；显式 `@bot` 与私聊对话不受影响。
 ### 想要在群内自动插话
 `whitelist_enabled`为`true`的情况下，把`群号`添加到`whitelist`中，群内每条消息都会发给bot，由`trigger_llm`自行判断是否应当回复。     
 当`whitelist_enabled`为`false`，所有群的每条消息都会发给bot，由`trigger_llm`自行判断是否应当回复。   
@@ -311,8 +315,14 @@ mcp:  # MCP stdio server 配置。启动后会把 MCP tools 暴露为 mcp__serve
 ```
 ## 指令
 ```yaml
-/clear   #清除对话上下文
-/clear rag  #清除RAG
-/clear slots  #清除记忆槽位
-/clear impression  #清除impression
+/clear                        # 清除当前对话上下文（支持 @某人/QQ号）
+/clearall                     # 清除全部会话记录（主人）
+/init                         # 重置当前用户跨群会话（全量用 /initall）
+/clear rag                    # 清除本群/私聊或指定用户的 RAG 记忆
+/clear slots                  # 清除个人记忆槽位（可跟 global 或 group）
+/clear impression             # 清除个人主观印象（可跟 group）
+/showmemory                   # 查看个人槽位（全局 /showglobalmemory、群 /showgroupmemory）
+/rag status                   # 查看 RAG 命名空间与索引进度（主人）
+/rag migrate                  # 跨模型无损迁移历史 RAG 记忆（清理旧空间用 /rag clean，主人）
+/reload all                   # 热重载全部插件（仅 master.id 主人可触发）
 ```

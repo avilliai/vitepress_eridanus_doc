@@ -31,17 +31,22 @@ description: 上传一张角色原图，自动生成 3x3 Q 版九宫格贴纸表
 gptimage2:
   base_url: "http://api.apollodorus.xyz/v1"
   apikey: "your_gptimage_key"
-  model: "gpt-image-2.5-flare"
-  # 表情包画风参考模板路径（内含 9 种经典 Q 版情绪构图）：
-  sticker_style_ref: "data/system/sticker_template_3x3.png"
-  # 表情包生成分辨率（推荐 1K 或 2K，2K 切出来的单张表情更清晰精美）：
-  sticker_resolution: "1K"
+  model: "gpt-image-2.6-sunburst"
+  size: "2048x2048"
+  # 表情包画风参考模板路径（默认软萌团子贴纸风格参考）：
+  sticker_style_ref: "data/system/sticker_style_ref_16.png"
+  # 是否开启 GIF 动图表情包模式（true=生成循环动态 GIF 表情包，false=生成 3x3 静态贴纸并切图）
+  sticker_gif_mode: false
+  # GIF 模式下未指定具体动作时并发生成的动态表情包数量（1~9）
+  sticker_gif_count: 2
   max_retry: 5
 ```
 
 ## 如果你想修改，应该改哪里？
 
-- **切出来的单个表情包觉得有点糊？**
-  - 把 `sticker_resolution` 从 `"1K"` 改成 `"2K"`，母图分辨率翻倍之后，切出来的每张小表情边缘和文字都会清楚很多~
+- **想直接生成循环动态 GIF 表情包？**
+  - 把 `sticker_gif_mode` 改为 `true`，再按需调整 `sticker_gif_count`（默认 `2`，范围 `1~9`）；触发 `/制作表情包` 后上传角色图（还可附加动作描述），发 `/end` 就会并发生成动态 GIF 表情包~
+- **切出来的单个静态表情包觉得不够清晰？**
+  - 把 `gptimage2.size` 保持在 `"2048x2048"`，母图分辨率足够高时切出来的单张小表情边缘和文字都会更清晰
 - **想换成自己定制的一套表情神态模板？**
-  - 把 `sticker_style_ref` 指向的图片换掉就行，只要是一张规规矩矩排好的九宫格参考图，大模型就会照着新模板的神态去迁移合成啦
+  - 把 `sticker_style_ref` 指向的图片换掉就行，只要是一张规规矩矩排好的参考图，大模型就会照着新模板的神态去迁移合成啦

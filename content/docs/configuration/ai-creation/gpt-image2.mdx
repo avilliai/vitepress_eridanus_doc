@@ -40,16 +40,18 @@ Eridanus 已经把以前的 `gpt_official`（OpenAI DALL-E）和 `gptimage2` 合
 gptimage2:
   base_url: "http://api.apollodorus.xyz/v1" # 网关 /v1 地址或 OpenAI 官方 https://api.openai.com/v1
   apikey: "your_gptimage_key_here"          # 接口授权密钥（sk- 开头）
-  model: "gpt-image-2.5-flare"              # 网关支持 gpt-image-2.5-flare / nano-banana-2；官方可填 gpt-image-1 / dall-e-3
-  size: ""                                  # OpenAI 标准尺寸（如 1024x1024；留空按 aspect_ratio 与 resolution 自动换算）
-  quality: "medium"                         # OpenAI 标准质量（low / medium / high / standard / hd）
-  output_format: "png"                      # 输出图片格式（png / jpeg / webp）
+  model: "gpt-image-2.6-sunburst"           # OpenAI 标准图像模型（如 gpt-image-2.6-sunburst / gpt-image-1 / dall-e-3）
+  size: "2048x2048"                         # OpenAI 标准尺寸（如 1024x1024、1024x1536、1536x1024、2048x2048、auto）
+  quality: "medium"                         # OpenAI 标准质量（low / medium / high / standard / hd / auto）
+  output_format: "png"                      # 输出图片格式（png / jpeg / webp / gif）
   timeout: 180                              # 超时时间（秒）
-  aspect_ratio: "1:1"                       # 默认宽高比（1:1, 3:4, 4:3, 16:9, 9:16 等）
-  resolution: "1K"                          # 1K（快速省额）或 2K（高清）
+  sticker_style_ref: "data/system/sticker_style_ref_16.png" # 表情包画风参考图
+  sticker_gif_mode: false                   # 表情包制作是否开启 GIF 动图模式
+  sticker_gif_count: 2                      # GIF 模式下默认并发生成数量（1~9）
   max_retry: 5                              # 失败自动重试次数
   权限要求: 0                               # 使用所需最低权限等级
   接管sd: false                             # 开启后“画 <描述>”、“重绘”及空间配图自动交由 GPTImage2 接管
+  prompt_optimize: true                     # 是否启用 GPTImage2 专用自然语言/摄影提示词优化器
   bot_oc: "data/system/bot_oc.png"          # 绘制机器人自身时的外貌参考原画
   extra_prompt: "赛璐璐风格。不必绘制过于繁复的服饰细节和发丝..."
   character_anchor: "的固定外貌特征如下：银白色长发及肩以下且发尾带淡蓝微光..."
@@ -62,6 +64,6 @@ gptimage2:
 - **怎么切到 OpenAI 官方或者别的中转站？**
   - 直接把 `gptimage2.base_url` 改成 `https://api.openai.com/v1`（或者中转的 `/v1` 地址），填上对应的 `apikey` 和 `model`（比如 `gpt-image-1`、`dall-e-3`）就行，不用再去配什么 `gpt_official` 了
 - **想画竖屏或横屏壁纸？**
-  - 改 `aspect_ratio`（比如 `"3:4"`、`"16:9"`），或者直接写死标准 `size`（比如 `"1024x1536"`、`"1792x1024"`）都行
+  - 直接修改标准 `size`（比如竖屏 `"1024x1536"`、横屏 `"1536x1024"` 或 `"auto"`），新版已统一对齐 OpenAI Images API 参数，不再使用旧的 `aspect_ratio` / `resolution` 字段
 - **想让 `画 <描述>`、自拍、空间配图全改走 GPTImage2？**
   - 把顶部的 `文生图function_calling后端` 改成 `"gptimage2"`，或者直接打开 `gptimage2.接管sd: true`，连本地和云端 SD / ComfyUI 的显存都省下来了~
