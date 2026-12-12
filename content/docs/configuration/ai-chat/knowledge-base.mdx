@@ -33,12 +33,9 @@ knowledge_base:
   enable: true
   root_dir: data/knowledge
   libraries:
-    - name: manual
-      path: data/knowledge/manual
-      enable: true
-    - name: worldview
-      path: data/knowledge/worldview
-      enable: true
+    - data/knowledge/manual
+    - data/knowledge/worldview
+
 ```
 
 4. **重启 Bot**，等启动后的后台索引跑完，再去允许使用 RAG 的聊天里提问~ 第一次建索引快不快取决于你的文档数量和接口速度
