@@ -56,6 +56,12 @@ description: 使用 Eridanus 内置 Live2D 桌面宠 / 网页版，或通过独�
    - 点击 **「登录并测试连接」**，提示鉴权成功后即可自动建立 WebSocket 连接并开始互动。
 3. **本机模型导入**：客户端已内置默认 Cubism 4 模型；你也可以直接把 Live2DViewerEX 的 `.wpk` / `.lpk` 模型包**拖放到桌宠窗口**，或在设置面板点击「导入 `.wpk` / `.lpk` 模型」/「导入模型目录」自动解包并切换。
 
+<Callout type="warn" title="开启 Live2D 动作控制工具（trigger_live2d_action）">
+  为避免普通对话白白消耗 Function Calling Token，控制模型动作和表情的工具 `trigger_live2d_action` **默认处于关闭状态**（位于 `run/core_reply/function_control.json` 的 `disabled` 列表中）。
+
+  无论是本机开启桌宠，还是服务端部署 Eridanus（服务端 `desktop_enable: false`）、另一台电脑运行远程独立客户端 `Eridanus-live2d`，**只要需要 AI 在对话时主动驱动模型动作/切换表情**，都需要手动前往 **WebUI → 函数管理** 开启 `trigger_live2d_action`（或将其从 `run/core_reply/function_control.json` 的 `disabled` 列表移除，保存后下一条对话即时生效，无需重启）。
+</Callout>
+
 ---
 
 ## 核心功能亮点
@@ -122,6 +128,8 @@ expression:
 
 ## 常见问题
 
+- **远程客户端连上了，但 AI 对话不会主动触发模型动作/表情？**
+  - 检查服务端 **WebUI → 函数管理** 中是否已开启 `trigger_live2d_action`。该工具默认关闭以节省 Token；远程客户端连接时服务端通常不启用本机桌宠，需要你在服务端手动打开此工具开关。
 - **远程独立客户端连接不上，提示 401/403 或 405？**
   - 先确认服务端 `run/live2d/config.yaml` 中 `webui_enable: true` 且 Eridanus 已更新并重启；远程接入推荐在设置里选择「WebUI 账号 + 密码（`/api/login`）」登录。
 - **想换成自己喜欢的 Live2D 模型？**
