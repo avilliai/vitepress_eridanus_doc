@@ -4,6 +4,7 @@
     "index",
     "windows",
     "linux",
+    "docker",
     "qsign",
     "troubleshooting"
   ]
