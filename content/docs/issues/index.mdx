@@ -1,0 +1,18 @@
+---
+title: 常见问题总览
+description: Eridanus 常见报错、更新失败、协议连接及第三方服务配置排查导航
+---
+
+这里汇总了使用 Eridanus 过程中最常见的专题排查文档，按问题类型快速定位：
+
+## 专题排查指南
+
+- [启动 / 环境 / 协议连接排查](/docs/getting-started/troubleshooting)：解决缺少运行库 DLL、`node` / `ffmpeg` 缺失、Python 依赖报错、OneBot / Milky 协议端连不上及 WebUI 端口无法访问等问题。
+- [更新失败排查](/docs/issues/update-failed)：解决 Git 连接超时、代理配置、镜像源（GitHub / GitCode）切换及更新后缺少新依赖的问题。
+- [为 Google Cloud 设置结算信息](/docs/issues/google-cloud-billing)：无实体 Visa 卡时使用虚拟信用卡完成结算验证，解锁付费层级 API 调用能力。
+
+## 其他常用入口
+
+- **基础配置参考**：查看 [基础配置（basic_config.yaml）](/docs/configuration/basic-config) 检查 `ws_link`、代理地址、`git_update_source` 及 WebUI 开关。
+- **WebUI 首次使用**：查看 [WebUI 首次使用指南](/docs/configuration/webui/first-use) 了解默认账号改密、协议端在线状态排查及实时日志查看方式。
+- **CLI 助手异常**：查看 [CLI 交互终端助手](/docs/configuration/ai-chat/cli-assistant) 了解 Codex / Claude CLI 会话锁恢复、模型覆盖配置及 QQ 隐私脱敏开关。

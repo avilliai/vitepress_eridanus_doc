@@ -1,7 +1,8 @@
 {
   "title": "常见问题",
   "pages": [
-    "google-cloud-billing",
-    "update-failed"
+    "index",
+    "update-failed",
+    "google-cloud-billing"
   ]
 }
