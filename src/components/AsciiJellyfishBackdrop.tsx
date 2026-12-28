@@ -27,6 +27,9 @@ interface Jellyfish {
   depthAlpha: number;
   pulseRate: number;
   indivSeed: number;
+  flowDir: number;
+  wander: number;
+  wanderVel: number;
   tint: 'cool' | 'warm';
   tentacleCount: number;
 }
@@ -44,9 +47,10 @@ function evalOceanCurlFlow(
   y: number,
   sec: number,
   seedOff: number,
+  flowDir: number,
 ): { fx: number; fy: number } {
-  const sx = x * 1.25 + seedOff * 0.37 + sec * 0.045;
-  const sy = y * 1.25 + seedOff * 0.61 - sec * 0.032;
+  const sx = x * 1.25 + seedOff * 0.37 + sec * 0.045 * flowDir;
+  const sy = y * 1.25 + seedOff * 0.61 - sec * 0.032 * flowDir;
   const e = 0.05;
   const dPsiDy = (oceanStreamPotential(sx, sy + e) - oceanStreamPotential(sx, sy - e)) / (2 * e);
   const dPsiDx = (oceanStreamPotential(sx + e, sy) - oceanStreamPotential(sx - e, sy)) / (2 * e);
@@ -208,7 +212,6 @@ export function AsciiJellyfishBackdrop() {
 
     const initAspect = canvas.width / Math.max(canvas.height, 1);
     const initInvAspect = canvas.height / Math.max(canvas.width, 1);
-    const globalFlowSeed = Math.random() * 600;
     const jellies: Jellyfish[] = [];
 
     for (const sp of specs) {
@@ -228,9 +231,8 @@ export function AsciiJellyfishBackdrop() {
           by = cy;
         }
       }
-      const away = Math.atan2(by - 0.5, (bx - 0.5) * initAspect);
-      const angle = away + (Math.random() < 0.5 ? 1 : -1) * (0.75 + Math.random() * 1.05);
-      const speedJitter = sp.baseSpeed * (0.9 + Math.random() * 0.2);
+      const angle = Math.random() * Math.PI * 2;
+      const speedJitter = sp.baseSpeed * (0.86 + Math.random() * 0.28);
       const initVx = Math.cos(angle) * speedJitter * initInvAspect;
       const initVy = Math.sin(angle) * speedJitter;
       const initTilt = Math.max(-0.78, Math.min(0.78, Math.cos(angle) * 0.62));
@@ -250,8 +252,11 @@ export function AsciiJellyfishBackdrop() {
         baseSpeed: speedJitter,
         size: sp.size,
         depthAlpha: sp.depthAlpha,
-        pulseRate: sp.pulseRate * (0.92 + Math.random() * 0.16),
-        indivSeed: globalFlowSeed + (Math.random() - 0.5) * 1.8,
+        pulseRate: sp.pulseRate * (0.9 + Math.random() * 0.2),
+        indivSeed: Math.random() * 1000,
+        flowDir: Math.random() < 0.5 ? 1 : -1,
+        wander: angle + (Math.random() - 0.5) * 1.4,
+        wanderVel: (Math.random() - 0.5) * 0.4,
         tint: sp.tint,
         tentacleCount: sp.tentacleCount,
       });
@@ -314,18 +319,12 @@ export function AsciiJellyfishBackdrop() {
           const sinkSpeed = jf.baseSpeed * (0.56 + 0.24 * thrust);
           const speed = sinkSpeed + (climbSpeed - sinkSpeed) * climbFactor;
 
-          const flow = evalOceanCurlFlow(jf.x * aspect, jf.y, sec, jf.indivSeed);
+          const flow = evalOceanCurlFlow(jf.x * aspect, jf.y, sec, jf.indivSeed, jf.flowDir);
 
+          // Pure anti-clump personal-space separation (no flocking alignment/cohesion!)
           let sepX = 0;
           let sepY = 0;
-          let aliX = 0;
-          let aliY = 0;
-          let aliW = 0;
-          let cohX = 0;
-          let cohY = 0;
-          let cohN = 0;
-          const sepRadius = 0.22 + jf.size * 0.14;
-          const flockRadius = 0.54;
+          const sepRadius = 0.30 + jf.size * 0.15;
 
           for (let j = 0; j < snap.length; j++) {
             if (i === j) continue;
@@ -338,31 +337,13 @@ export function AsciiJellyfishBackdrop() {
               const wSep = Math.pow(1 - d / sepRadius, 1.5);
               sepX += (dx / d) * wSep;
               sepY += (dy / d) * wSep;
-            } else if (d < flockRadius) {
-              const sim = 1 - Math.min(0.7, Math.abs(jf.size - o.size));
-              aliX += Math.cos(o.angle) * sim;
-              aliY += Math.sin(o.angle) * sim;
-              aliW += sim;
-              if (d > sepRadius * 1.35) {
-                cohX += -dx / d;
-                cohY += -dy / d;
-                cohN++;
-              }
             }
-          }
-          if (aliW > 0) {
-            aliX /= aliW;
-            aliY /= aliW;
-          }
-          if (cohN > 0) {
-            cohX /= cohN;
-            cohY /= cohN;
           }
 
           let wallX = 0;
           let wallY = 0;
-          const mX = 0.19;
-          const mY = 0.23;
+          const mX = 0.14;
+          const mY = 0.16;
           if (jf.x < mX) {
             const p = (mX - jf.x) / mX;
             wallX += p * 3.0 + Math.max(0, -fwdX) * (1.8 + p * 4.0);
@@ -380,13 +361,19 @@ export function AsciiJellyfishBackdrop() {
           const wallUrgency = Math.min(1, Math.hypot(wallX, wallY) * 0.45);
           const interiorScale = 1 - wallUrgency * 0.9;
 
+          // Independent slow random wander per jellyfish so each swims on its own meandering trajectory
+          jf.wanderVel += ((Math.random() - 0.5) * 0.9 - jf.wanderVel * 0.45) * dt;
+          jf.wander += jf.wanderVel * dt;
+          const wx = Math.cos(jf.wander);
+          const wy = Math.sin(jf.wander);
+
           const dirX =
-            fwdX * (0.6 * interiorScale) +
-            (flow.fx * 0.56 + sepX * 1.1 + aliX * 0.28 + cohX * 0.1) * interiorScale +
+            fwdX * (0.55 * interiorScale) +
+            (flow.fx * 0.48 + wx * 0.42 + sepX * 1.45) * interiorScale +
             wallX;
           const dirY =
-            fwdY * (0.6 * interiorScale) +
-            (flow.fy * 0.56 + sepY * 1.1 + aliY * 0.28 + cohY * 0.1) * interiorScale +
+            fwdY * (0.55 * interiorScale) +
+            (flow.fy * 0.48 + wy * 0.42 + sepY * 1.45) * interiorScale +
             wallY;
 
           const desiredAngle = Math.atan2(dirY, dirX);
