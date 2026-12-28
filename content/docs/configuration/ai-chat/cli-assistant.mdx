@@ -63,6 +63,7 @@ description: 在 QQ 及 WebUI 中零阻塞远程调度 Codex CLI / Claude CLI，
 | `/codex mode <档位>` | `/codex mode ask` | 切换权限档位：`auto`（全自动） / `ask`（双向审批） / `readonly`（只读分析） |
 | `/codex cd <目录>` | `/codex cd /srv/app` | 切换当前会话工作目录（支持项目外任意路径） |
 | `/codex model [模型名]` | `/codex model default` | 查看当前及可用模型、切换会话模型，或发 `default` 恢复跟随 `~/.codex/config.toml` |
+| `/codex effort [档位]` | `/codex effort high` | 查看或热切换思考深度（Codex：`none`/`minimal`/`low`/`medium`/`high`/`xhigh`；Claude：`low`/`medium`/`high`/`xhigh`/`max`；支持中文如 `低/中/高/超高/关闭`，发 `default` 恢复默认；亦支持别名 `thinking`/`reasoning`/`思考`/`深度`） |
 | `/codex sessions` / `switch` | `/codex switch 2` | 查看历史会话列表并按序号或 ID 切换（Master 可跨 QQ / WebUI 切换任意会话） |
 | `/codex new [目录]` | `/codex new` | 开启全新独立会话（保留旧会话历史） |
 | `/codex status` / `diff` / `stop` | `/codex stop` | 查看脱敏运行状态、拉取最新代码 Diff 或优雅中止当前轮次 |
@@ -76,6 +77,7 @@ description: 在 QQ 及 WebUI 中零阻塞远程调度 Codex CLI / Claude CLI，
 enable: true                      # 插件总开关
 permission_level: 10              # 最低使用权限等级（高安全要求建议设为 1000 仅限 Master）
 default_mode: "full-auto"         # 默认权限档位：full-auto | ask | readonly
+default_reasoning_effort: ""      # 默认思考深度（留空跟随 CLI 自身配置；Codex: none..xhigh / Claude: low..max）
 default_cwd: ""                   # 默认工作目录（留空为 Eridanus 项目根目录）
 timeout: 900                      # 单轮最大执行超时（秒，默认 15 分钟）
 interaction_timeout: 300          # 双向审批/追问等待超时（秒）
@@ -102,5 +104,9 @@ commands:
 - **怎么修改 Codex 默认模型？**
   - 全局默认模型位于宿主机的 `~/.codex/config.toml`（Windows 为 `%USERPROFILE%\.codex\config.toml`）中的 `model = "..."`；修改后在已有旧会话发一次 `/codex model default` 或 `/codex new` 即可生效。
   - 若只想临时给当前会话换模型，直接发 `/codex model <模型名>` 或在 WebUI「CLI 工作台」切换即可。
+- **怎么调整 Codex / Claude 的思考深度？**
+  - **QQ 按会话随时热切换**：发送 `/codex effort <档位>`（如 `none`、`minimal`、`low`、`medium`、`high`、`xhigh`，或中文 `关闭/极低/低/中/高/超高`；Claude 支持 `low/medium/high/xhigh/max`），发送 `default` 恢复跟随 CLI 默认配置；下一轮对话即生效并持久化至会话记录。
+  - **WebUI 可视化切换**：在 **WebUI「CLI 工作台」** 顶部工具栏的思考深度下拉框（自动读取当前 Codex 模型声明的支持档位）或「新建会话」弹窗中直接选择。
+  - **全局默认配置**：可在 `run/cli_bridge/config.yaml` 中设置 `default_reasoning_effort` 作为所有新建会话的初始档位；若留空，则自动继承宿主机 `~/.codex/config.toml` 中的 `model_reasoning_effort`（或 Claude CLI 默认档位）。
 - **想让群友完全不能碰终端，只留给自己用？**
   - 将 `permission_level` 调为 `1000`（仅 Master 权限可用），并在 WebUI 尽快修改默认登录密码。
