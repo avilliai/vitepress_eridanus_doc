@@ -6,6 +6,7 @@ import {
   Gamepad2,
   Blocks,
   Monitor,
+  Terminal,
   ArrowRight,
 } from 'lucide-react';
 
@@ -13,13 +14,25 @@ const features = [
   {
     icon: Bot,
     title: 'CoreReply 对话核心',
-    desc: '支持记忆槽位、mem0 架构 RAG、情绪状态演化与主动会话发起，内置 50+ 原生 Function Calling 工具。',
+    desc: '支持记忆槽位、mem0 架构 RAG、情绪演化、PNG/TXT 角色卡切换、统一 Token 账本及 50+ 原生 Function Calling 工具。',
     href: '/docs/configuration/ai-chat/core-reply',
   },
   {
+    icon: Monitor,
+    title: 'WebUI Next 管理控制台',
+    desc: '全新极简双主题控制台，集成 WebQQ、模型动态快切、人设卡仓库、隔离沙箱、批量 Mface、实时日志、可视化数据库及 CLI 工作台。',
+    href: '/docs/configuration/webui/intro',
+  },
+  {
+    icon: Terminal,
+    title: 'CLI 交互终端助手 v2',
+    desc: '零阻塞远程调度 Codex CLI / Claude CLI，支持双向审批、中途纠偏、引用续聊、trigger_llm 精简汇报合入 QQ 转发卡及隐私脱敏。',
+    href: '/docs/configuration/ai-chat/cli-assistant',
+  },
+  {
     icon: Clock,
-    title: '动态定时调度',
-    desc: '基于用户所在城市自动换算时区推送问候；支持自然语言创建提醒与定时插件任务，并通过 SQLite 持久化存储。',
+    title: '跨时区动态定时调度',
+    desc: '基于城市自动换算时区及夏令时推送问候；支持自然语言创建多周期提醒，并可在 WebUI 定时计划面板分组分页批量管理。',
     href: '/docs/configuration/automation/dynamic-tasks',
   },
   {
@@ -36,26 +49,20 @@ const features = [
   },
   {
     icon: Blocks,
-    title: '双模式二次开发',
-    desc: '同时提供高度解耦的 Framework 事件总线与轻量化 developTools 异步 SDK，兼顾完整插件生态与独立脚本开发。',
+    title: 'OneBot v11 / Milky 双协议 & SDK',
+    desc: '原生兼容 OneBot v11 及 Milky 协议端，提供高度解耦的 Framework 事件总线及轻量化 developTools 异步 SDK。',
     href: '/docs/sdk',
-  },
-  {
-    icon: Monitor,
-    title: 'WebUI 管理控制台',
-    desc: '内置基于 FastAPI 的轻量控制台，支持配置热编辑、插件启停控制、实时日志查看与权限管理。',
-    href: '/docs/configuration/webui/intro',
   },
 ];
 
 export default function HomePage() {
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-6 py-14 md:py-20">
-      <section className="flex flex-col items-center text-center">
+      <section className="mx-auto flex max-w-3xl flex-col items-center rounded-2xl border border-fd-border/70 bg-fd-background/65 px-8 py-10 text-center shadow-sm backdrop-blur-md">
         <img
           src="/eridanus.svg"
           alt="Eridanus Logo"
-          className="mb-6 size-36 object-contain drop-shadow-md md:size-44"
+          className="mb-6 size-32 object-contain drop-shadow-md md:size-40"
         />
         <h1 className="text-4xl font-bold tracking-tight md:text-6xl">
           Eridanus
@@ -73,30 +80,36 @@ export default function HomePage() {
             <ArrowRight className="size-4" />
           </Link>
           <Link
+            href="/docs/configuration/webui/intro"
+            className="inline-flex items-center gap-2 rounded-lg border border-fd-border bg-fd-secondary/90 px-5 py-2.5 text-sm font-medium text-fd-secondary-foreground transition hover:bg-fd-accent"
+          >
+            WebUI Next
+          </Link>
+          <Link
             href="/docs/configuration"
-            className="inline-flex items-center gap-2 rounded-lg border border-fd-border bg-fd-secondary px-5 py-2.5 text-sm font-medium text-fd-secondary-foreground transition hover:bg-fd-accent"
+            className="inline-flex items-center gap-2 rounded-lg border border-fd-border bg-fd-background/85 px-5 py-2.5 text-sm font-medium text-fd-foreground transition hover:bg-fd-accent"
           >
             功能手册
           </Link>
           <Link
             href="/docs/sdk"
-            className="inline-flex items-center gap-2 rounded-lg border border-fd-border bg-fd-background px-5 py-2.5 text-sm font-medium text-fd-foreground transition hover:bg-fd-accent"
+            className="inline-flex items-center gap-2 rounded-lg border border-fd-border bg-fd-background/85 px-5 py-2.5 text-sm font-medium text-fd-foreground transition hover:bg-fd-accent"
           >
             开发文档
           </Link>
         </div>
       </section>
 
-      <section className="mt-16 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-        {features.map((item) => {
+      <section className="mt-14 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        {features.slice(0, 6).map((item) => {
           const Icon = item.icon;
           return (
             <Link
               key={item.title}
               href={item.href}
-              className="group rounded-xl border border-fd-border bg-fd-card p-6 transition hover:border-fd-foreground/30 hover:bg-fd-accent/50"
+              className="group rounded-xl border border-fd-border/80 bg-fd-card/78 p-6 backdrop-blur-md transition hover:border-fd-foreground/35 hover:bg-fd-accent/70"
             >
-              <div className="mb-3 inline-flex size-10 items-center justify-center rounded-lg bg-fd-secondary text-fd-foreground">
+              <div className="mb-3 inline-flex size-10 items-center justify-center rounded-lg bg-fd-secondary/90 text-fd-foreground">
                 <Icon className="size-5" />
               </div>
               <h2 className="text-base font-semibold text-fd-foreground">
@@ -109,6 +122,33 @@ export default function HomePage() {
           );
         })}
       </section>
+
+      {features[6] && (
+        <section className="mt-5">
+          <Link
+            href={features[6].href}
+            className="group flex flex-col items-start justify-between gap-4 rounded-xl border border-fd-border/80 bg-fd-card/78 p-6 backdrop-blur-md transition hover:border-fd-foreground/35 hover:bg-fd-accent/70 sm:flex-row sm:items-center"
+          >
+            <div className="flex items-start gap-4">
+              <div className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg bg-fd-secondary/90 text-fd-foreground">
+                <Blocks className="size-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-semibold text-fd-foreground">
+                  {features[6].title}
+                </h2>
+                <p className="mt-1 text-sm leading-relaxed text-fd-muted-foreground">
+                  {features[6].desc}
+                </p>
+              </div>
+            </div>
+            <span className="inline-flex shrink-0 items-center gap-1 text-sm font-medium text-fd-foreground">
+              查看 SDK
+              <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
+            </span>
+          </Link>
+        </section>
+      )}
     </main>
   );
 }

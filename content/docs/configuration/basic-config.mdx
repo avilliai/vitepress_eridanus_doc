@@ -1,56 +1,83 @@
 ---
 title: 基础配置中心
-description: 全局中枢配置文件 basic_config.yaml 的核心字段与常见修改场景
+description: 全局中枢配置文件 basic_config.yaml 的核心字段（含 OneBot v11 / Milky 双协议与 WebUI 安全配置）
 ---
 
 想让我顺利跑起来，第一步当然是先带我认认门啦~
-这里的每一个参数都像是我的中枢神经，填错一点我可能就会迷路或者直接罢工
+这里的每一个参数都像是我的中枢神经，填错一点我可能就会迷路或者直接罢工。
 
-项目的全局中枢配置文件在 `run/common_config/basic_config.yaml`
-不管是我的名字、主人是谁，还是怎么连上 QQ 协议端，全都在这里整整齐齐躺着呢
+项目的全局中枢配置文件在 `run/common_config/basic_config.yaml`。
+不管是我的名字、主人是谁，还是怎么连上 QQ 协议端、配置 WebUI 令牌及更新源，全都在这里整整齐齐躺着呢。
 
 ## 核心配置片段一览
 
 ```yaml
-# 机器人与主人基础身份
+# 机器人及主人基础身份
 bot: "Eridanus"   # 机器人的名字，平时大家怎么叫我
 master:
   name: "管理员"   # 主人的称呼
-  id: 1840094972   # 主人的 QQ 号！最高权限依据，千万别填错哦
+  id: 123456789    # 主人的 QQ 号！最高权限依据，千万别填错哦
 
-group: 879886836   # 测试群号，我会往这里发一些自检和调试的碎碎念，可别填成日常热闹的大群啦
+group: 879886836   # 测试群号，用于自检和调试，别填成日常热闹的大群
 
-# 协议适配器连接（机器人作为 WebSocket 客户端）
-adapter:
-  name: "any"      # 协议端兼容选项，如果用 Lagrange 请填写 "Lagrange"，其他 OneBot 协议端保持 "any" 即可
-  ws_client:
-    ws_link: "ws://127.0.0.1:3001"  # ws server地址
+# 协议配置：统一支持 onebot_v11 及 milky（按需选择）
+protocol:
+  type: "onebot_v11"   # 可选 "onebot_v11" 或 "milky"
 
-# WebUI 控制面板
+  # OneBot v11 协议配置（适用于 NapCat、LLOneBot、Lagrange 等）
+  onebot_v11:
+    adapter_name: "any"
+    access_token: ""   # OneBot 鉴权 Token，默认为空
+    ws_client:
+      enable: true
+      url: "ws://127.0.0.1:3001"
+    http_client:
+      enable: false
+      url: "http://127.0.0.1:3000"
+    ws_server:
+      enable: false
+      host: "0.0.0.0"
+      port: 8080
+
+  # Milky (1.3) 协议配置（适用于 Yogurt、SnowLuma 等 Milky 实现端）
+  milky:
+    access_token: ""   # Milky Bearer Token，默认为空
+    client:
+      enable: true
+      api_url: "http://127.0.0.1:3002"          # Milky HTTP API 根地址
+      api_timeout: 60                           # 单次请求超时（秒）
+      event_ws_url: "ws://127.0.0.1:3002/event" # Milky 事件流 WebSocket 地址
+    webhook_server:
+      enable: false
+      host: "0.0.0.0"
+      port: 8082
+
+# WebUI Next 控制面板
 webui:
-  enable: true     # 是否开启 WebUI 控制台
-  auth_token: ""   # WebUI 访问令牌（强烈建议公网部署时填上复杂密钥）
+  enable: true         # 是否开启 WebUI 控制台（默认监听 5007 端口）
+  auth_token: ""       # 外部客户端（如 Android App / 跨设备媒体）鉴权密钥，公网部署强烈建议设置
+  # cors_origins: []   # 可选：允许跨域携带凭据访问的前端域名白名单
 
 # 网络代理设置（网络不畅通或者调用外网接口时必备）
 proxy:
-  http_proxy: ""   # 例如: "http://127.0.0.1:7890"
-  socks_proxy: ""  # 例如: "socks5://127.0.0.1:7890"
+  http_proxy: ""       # 例如: "http://127.0.0.1:7890"
+  socks_proxy: ""      # 例如: "socks5://127.0.0.1:7890"
 
-# 插件加载策略与性能调优
+# 插件加载策略及性能调优
 PluginLoadConfig:
-  load_strategy: "batch_loading" # 加载策略：batch_loading（分批加载）、all_at_once、memory_aware
-  batch_size: 4                  # 每批加载的插件数量
-  batch_delay: 2                 # 批次之间的缓冲时间（秒）
-  memory_threshold_mb: 200       # 内存预警阈值
-  enable_gc_between_batches: true# 批次间是否强制回收内存
+  load_strategy: "batch_loading"  # 加载策略：batch_loading（分批加载）、all_at_once、memory_aware
+  batch_size: 4                   # 每批加载的插件数量
+  batch_delay: 2                  # 批次之间的缓冲时间（秒）
+  memory_threshold_mb: 200        # 内存预警阈值
+  enable_gc_between_batches: true # 批次间是否强制回收内存
 
-# 其它核心服务支持
+# Redis 缓存服务
 redis:
-  redis_ip: default              # 默认本机，Docker 部署请填网桥 IP
+  redis_ip: default               # 默认本机，Docker 部署填容器服务名或网桥 IP
   redis_port: default
   redis_db: default
 
-git_update_source: 0             # 远程更新源：0 为 GitHub 官方源，1 为 GitCode 国内镜像
+git_update_source: 0              # 远程更新源：0 为 GitHub 官方源（AOrbitron/Eridanus），1 为 GitCode 镜像源（gitcode.com/faasf/Eridanus）
 ```
 
 ## 想做什么的时候，该改哪里？
@@ -58,21 +85,19 @@ git_update_source: 0             # 远程更新源：0 为 GitHub 官方源，1 
 看好下面这些常见场景，省得到处找开关~
 
 - **想认领我，当我的主人？**
-  - 改 `master.id`！把后面的数字换成你自己的 QQ 号
-  - 我就是靠这个 QQ 号来认 Master 最高权限的，谁填了这里，谁就能直接指挥我、用最高权限指令
+  - 改 `master.id`！把后面的数字换成你自己的 QQ 号。
+  - 框架靠这个 QQ 号识别 Master 最高权限（包含 `/reload all`、WebUI 外部接口身份绑定、CLI Bridge 跨端会话权限等）。
 - **改改我的名字？**
-  - 改 `bot` 字段，比如改成 `"Yucca"` 或者其他你喜欢的名字，很多提示语和名片都会跟着一起变~
-- **协议端连不上、控制台一直在重试？**
-  - 重点看 `adapter.ws_client.ws_link`！确认协议端（比如 LLOneBot、Lagrange、NapCat 等）监听的 WebSocket 端口和地址是不是跟这里一模一样
-  - 如果用的是 Lagrange，记得把 `adapter.name` 改成 `"Lagrange"` 提高兼容性
-- **AI 画图、外网搜索或者翻译总报网络超时？**
-  - 看 `proxy` 这组配置，把 `http_proxy` 或 `socks_proxy` 填上你的本地代理地址（比如 `"http://127.0.0.1:7890"`）
-  - 不填的话，很多境外 API 根本敲不开门…
+  - 改 `bot` 字段，比如改成 `"Yucca"` 或其他你喜欢的名字，提示语及合并转发昵称都会同步生效。
+- **使用 Milky 协议端（如 Yogurt）还是 OneBot v11（如 NapCat / LLOneBot）？**
+  - 将 `protocol.type` 设为 `"milky"` 或 `"onebot_v11"`，并在对应区块填写连接地址和 `access_token`。WebUI 面板会自动动态探测当前协议类型及实现端版本，无需手动写死。
+- **AI 画图、外网搜索或翻译报网络超时？**
+  - 在 `proxy` 中填好本地代理地址（如 `"http://127.0.0.1:7890"`）。
 - **机器配置不高，启动时瞬间卡死或爆内存？**
-  - 调一下 `PluginLoadConfig`：把 `load_strategy` 保持为 `"batch_loading"`，`batch_size` 调小（比如 `2`），`batch_delay` 稍微拉长（比如 `3` 秒），我就会慢慢地一批批加载插件啦
-- **在国内服务器上 `git pull` 慢如蜗牛甚至失败？**
-  - 把 `git_update_source` 改成 `1`，系统就会自动切换走 GitCode 镜像源
+  - 保持 `PluginLoadConfig.load_strategy: "batch_loading"`，调小 `batch_size`（如 `2`）、适当拉长 `batch_delay`（如 `3` 秒）。
+- **国内服务器拉取更新慢或超时？**
+  - 将 `git_update_source` 改为 `1` 走 GitCode 镜像源（`gitcode.com/faasf/Eridanus`），或在 WebUI「系统运维」手动指定镜像源拉取。
 
 <Callout type="info" title="小提醒">
-改完基础配置（特别是协议端连接、适配器、端口或者代理），一定要老老实实**重启主程序**才会生效哦，这些底层网络连接可不支持半路偷换~
+改完基础配置（特别是协议端连接、适配器、端口或代理）后，记得**重启主程序**才会生效哦，底层网络连接不支持半路热换~
 </Callout>

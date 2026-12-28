@@ -2,6 +2,7 @@ import './global.css';
 import { RootProvider } from 'fumadocs-ui/provider/next';
 import type { ReactNode } from 'react';
 import type { Metadata } from 'next';
+import { AsciiJellyfishBackdrop } from '@/components/AsciiJellyfishBackdrop';
 
 export const metadata: Metadata = {
   title: {
@@ -17,7 +18,7 @@ export const metadata: Metadata = {
 export default function Layout({ children }: { children: ReactNode }) {
   return (
     <html lang="zh-CN" suppressHydrationWarning>
-      <body className="flex min-h-screen flex-col antialiased">
+      <body className="relative flex min-h-screen flex-col antialiased">
         <RootProvider
           search={{
             options: {
@@ -25,7 +26,10 @@ export default function Layout({ children }: { children: ReactNode }) {
             },
           }}
         >
-          {children}
+          <AsciiJellyfishBackdrop />
+          <div className="relative z-10 flex min-h-screen flex-col">
+            {children}
+          </div>
         </RootProvider>
       </body>
     </html>

@@ -1,3 +1,14 @@
 @import 'tailwindcss';
 @import 'fumadocs-ui/css/black.css';
 @import 'fumadocs-ui/css/preset.css';
+
+/* 让首页及文档主容器保持透明透出全局 ASCII 水母背景，同时保持正文与导航高可读性 */
+#nd-home-layout,
+#nd-docs-layout {
+  background-color: transparent;
+}
+
+#nd-page {
+  background-color: color-mix(in oklab, var(--color-fd-background) 82%, transparent);
+  backdrop-filter: blur(2px);
+}

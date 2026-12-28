@@ -1,84 +1,106 @@
 ---
-title: CLI 自动化终端助手（cli_bridge）
-description: 通过群聊或私聊远程调用 Codex CLI、Claude Code 等本地命令行编程助手
+title: CLI 交互终端助手 v2（cli_bridge）
+description: 在 QQ 及 WebUI 中零阻塞远程调度 Codex CLI / Claude CLI，支持双向审批、中途纠偏、精简汇报及隐私脱敏
 ---
 
-谁说我只会陪聊划水的？真遇到写代码、修 Bug、查服务器状态这种硬核活，我一样能帮你戳宿主机终端搞定~
+谁说 Bot 只会陪聊划水？遇到写代码、修 Bug、跑测试、查服务器状态这类硬核任务，可以直接通过 `cli_bridge` 远程调用宿主机上的 **Codex CLI** 或 **Claude Code CLI** 来完成~
 
-CLI Bridge 可以让有权限的用户，直接在群聊或者私聊里调用宿主机上装好的代码智能体命令行工具（比如 Codex CLI、Claude Code 这些）
+新版 **CLI Bridge v2** 彻底重构了底层通信、上下文隔离及交互体验，支持 QQ 端、CoreReply 自然语言 Function Calling、WebUI「CLI 工作台」三端协同。
 
-最近这次重构还给它加上了 **多轮持久化会话管理（Session Manager）**、**前台即时任务中止**、**Eridanus 插件开发规范注入** 还有 **长文本合并转发降级保护**，用起来顺手多了！
-
-核心代码在：`run/cli_bridge/`  
-配置文件在：`run/cli_bridge/config.yaml`
+- **核心代码**：`run/cli_bridge/`
+- **配置文件**：`run/cli_bridge/config.yaml`
+- **会话存储**：`data/dataBase/cli_bridge.db`（SQLite WAL 模式，首次启动自动无损迁移旧版 `data/cli_bridge_sessions.json`）
 
 ---
 
-## 指令交互体系
+## 前置准备：安装全局 CLI
 
-插件会同时盯着群聊和私聊消息，支持好几种玩法：
+<Callout type="info" title="Codex Desktop 与 Codex CLI 的区别">
+安装 **Codex Desktop** 桌面端虽然内部打包了私有引擎，但**不会自动将 `codex` 注册到系统全局 `PATH`**。给 `cli_bridge` 使用时，建议单独安装全局 Codex CLI（两者共享 `~/.codex/config.toml` 配置及登录态，桌面端登录后 CLI 一般可直接复用）：
+- **npm（跨平台）**：`npm install -g @openai/codex`
+- **Windows PowerShell**：`irm https://chatgpt.com/codex/install.ps1 | iex`
+- **macOS / Linux**：`curl -fsSL https://chatgpt.com/codex/install.sh | sh`（或 `brew install codex`）
 
-### 1. 发起任务 / 连续对话
+安装完成后，在终端执行 `codex --version`（或 `claude --version`）能正常输出版本号即可。
+</Callout>
 
-格式：`/<provider> <需求/代码>`
+---
 
-- 示例：`/codex 帮我写一个定时清理 temp 目录的 Python 脚本`
-- 示例：`/codex 把刚才脚本里的删除逻辑改成安全移动到回收站`（**会直接接着上一轮的会话记忆往下改！**）
-- 示例：`/claude 检查当前系统的内存与网络负载`
+## 核心架构升级
 
-### 2. 会话管理指令
+### 1. 双协议常驻引擎及自愈兜底
+- **Codex CLI**：优先采用官方常驻双向 JSON-RPC 2.0 协议 `codex app-server --stdio`，支持流式输出、中途纠偏（`turn/steer`）、优雅中断（`turn/interrupt`）及双向审批请求。
+  - **跨进程写入锁无损接管**：若同一线程正被 Codex Desktop 或其他终端 CLI 占用写入锁（`already has an active writer`），自动调用 `thread/fork` 无损分叉为可写线程，完整保留全部对话记忆。
+  - **三层容错自愈**：若 `app-server` 异常退出，自动重启重试；持续不可用时无感降级到独立子进程 `codex exec --json -` 保证任务完成。
+- **Claude CLI**：采用 `claude -p --output-format stream-json --verbose`，内置上游 5xx 连续重试熔断机制（`claude_max_api_retries`），避免无限重试假死。
 
-| 指令 | 示例 | 作用说明 |
+### 2. 零阻塞后台执行及上下文防污染
+- 自然语言 Function Calling（`run_cli_tool`）默认 `fc_inline_wait_seconds: 0`，触发后立即转入后台线程异步执行，**完全不阻塞主回复模型及群聊正常聊天**，也不会因新消息抢占取消导致僵尸子进程。
+- 任务完成后，先由低成本 **`trigger_llm`** 将原始结果提炼成精简客观汇报，再交给**主回复模型**按当前人设口吻转述；**仅精简汇报及人设转述写入 `core_reply` 上下文**，原始终端日志、长代码块及 Diff 绝不污染主模型上下文。
+
+### 3. QQ 合并转发 Node 卡片及控长保护
+- 默认开启 `forward_nodes: true` 后，单轮任务的**人设转述**、**`trigger_llm` 执行汇报**、**改动文件清单**及**详细正文/报错**会统一收纳进**一张 QQ 合并转发 Node 卡片**（避免群聊多条刷屏，且外层预览直接可见汇报结论）。
+- 每条 Node 均按换行边界严格限制在 `node_max_chars`（默认 850 字符）及 `node_max_bytes`（默认 2200 UTF-8 字节）以内，防止超出 QQ 单条长度限制被吞或拒发，兼容 OneBot v11 及 Milky 协议端。
+
+### 4. 权限隔离及默认隐私脱敏
+- **细粒度权限校验**：所有显式指令、Function Calling、待审批答复（`y`/`always`/`n`）均实时复验 `user.permission >= permission_level`；跨会话切换及操控严格校验归属（非 Master 无法操控他人或 WebUI 全局会话）；引用续聊严格校验当前发言人通道键，避免群内普通成员引用主人回复时被误吞。
+- **防群聊泄密默认开关**：
+  - `show_reasoning: false`（默认关闭）：QQ 端不展示思维链/思考摘要。
+  - `show_commands: false`（默认关闭）：QQ 端不展示执行的终端命令原文及命令输出，且送入 `trigger_llm` 的命令栏仅传执行统计计数。
+  - 运行中心跳进展默认脱敏，不直接打印 `执行命令:` 及 `最近动态`，仅保留耗时、通用阶段描述、执行步骤数及触及文件名；完整命令、思维链及代码 Diff 可在管理员鉴权后的 **WebUI「CLI 工作台」**私密查看。
+
+---
+
+## QQ 端交互指令大全
+
+支持 `/codex`、`/claude`、`/cli`（`/cli` 默认映射 `codex`）：
+
+| 指令 | 示例 | 说明 |
 | :--- | :--- | :--- |
-| `reset` / `new` | `/codex reset` 或 `/codex new` | 清空当前群/私聊会话的历史记忆，开启全新会话 |
-| `stop` | `/codex stop` | **即时强制中止**当前正在后台运行的任务进程 |
-| `status` | `/codex status` | 查询当前用户的持久化 Session ID 及任务运行状态 |
-| `help` | `/codex help` | 弹出 CLI 助手的完整使用指引 |
+| `/codex <需求>` | `/codex 排查登录接口 500 原因` | 发起任务；若当前会话正在运行，自动转为**中途纠偏（Steer）** |
+| **直接引用 Bot CLI 消息** | 引用转发卡片回复「再补个单测」 | 无需前缀，自动衔接原会话续聊或运行中实时纠偏 |
+| `/codex chat` / `/codex exit` | `/codex chat` | 进入或退出连续对话模式（开启后直接发消息即与 CLI 对话，发 `/exit` 退出） |
+| `/codex mode <档位>` | `/codex mode ask` | 切换权限档位：`auto`（全自动） / `ask`（双向审批） / `readonly`（只读分析） |
+| `/codex cd <目录>` | `/codex cd /srv/app` | 切换当前会话工作目录（支持项目外任意路径） |
+| `/codex model [模型名]` | `/codex model default` | 查看当前及可用模型、切换会话模型，或发 `default` 恢复跟随 `~/.codex/config.toml` |
+| `/codex sessions` / `switch` | `/codex switch 2` | 查看历史会话列表并按序号或 ID 切换（Master 可跨 QQ / WebUI 切换任意会话） |
+| `/codex new [目录]` | `/codex new` | 开启全新独立会话（保留旧会话历史） |
+| `/codex status` / `diff` / `stop` | `/codex stop` | 查看脱敏运行状态、拉取最新代码 Diff 或优雅中止当前轮次 |
+| 审批答复（`ask` 模式） | 直接回复 `y` / `always` / `n` / `cancel` | 响应命令/文件修改审批或 Agent 追问，亦可在 WebUI 同步点击审批 |
 
 ---
 
-## 核心设计特性
-
-### 1. 会话隔离及持久化
-
-- 会话按 `session_key = f"{user_id}:{group_id}:{provider}"` 严格隔离开，谁的归谁，不会串台
-- 连续发过来的请求会自动绑上对应 CLI 的 Session ID（存在 `data/cli_bridge_sessions.json` 里），改起代码来就跟在 IDE 里和 Agent 搭档一样顺畅
-
-### 2. 自动注入 Eridanus 插件开发铁律
-
-如果你用 `/codex` 让我帮你写机器人插件功能，系统会自动在 Prompt 尾巴上贴好 **Eridanus 架构规范提示**：
-
-- 严格遵守 `run/<plugin_name>/__init__.py` 目录结构
-- 写清楚 `dynamic_imports` 和 `function_declarations` 声明
-- 固定好参数签名 `async def func(bot, event, config, ...)`
-- 加上权限判断规范和无语法错误检查
-
-这样吐出来的代码拿过来就能直接跑，省得你再返工啦~
-
-### 3. 合并转发 / 防刷屏
-
-终端吐出来的日志动不动就几千字，系统会自动按 1200 字符切块，优先用 QQ 合并转发节点（Forward Node）发出去；万一当前环境不支持合并转发，就会平滑降级成最多 5 段分段消息，免得把群里刷得没法看
-
----
-
-## 核心配置片段一览（`run/cli_bridge/config.yaml`）
+## 完整配置说明（`run/cli_bridge/config.yaml`）
 
 ```yaml
-enable: true                   # 插件总开关
-permission_level: 10           # 最低权限要求（默认为 10 级关注者，保护系统安全）
-timeout: 300                   # 进程最大执行超时时间（秒）
-max_output_length: 6000        # 单次输出最大截断长度
-auto_fallback_on_resume_error: true # 当多轮会话恢复失败时自动降级开辟新会话
+enable: true                      # 插件总开关
+permission_level: 10              # 最低使用权限等级（高安全要求建议设为 1000 仅限 Master）
+default_mode: "full-auto"         # 默认权限档位：full-auto | ask | readonly
+default_cwd: ""                   # 默认工作目录（留空为 Eridanus 项目根目录）
+timeout: 900                      # 单轮最大执行超时（秒，默认 15 分钟）
+interaction_timeout: 300          # 双向审批/追问等待超时（秒）
+report_interval: 90               # 长任务脱敏心跳间隔（秒，0 为关闭）
+fc_inline_wait_seconds: 0         # Function Calling 前台等待秒数（0 表示立即后台异步，零阻塞聊天）
+send_raw_result: true             # 是否发送结构化结果卡片（false 时仅发送转述汇报）
+claude_max_api_retries: 6         # Claude 上游 5xx 连续重试熔断阈值
+enable_summary: true              # 是否启用 trigger_llm 精简汇报 + 主模型人设转述（仅汇报入上下文）
+max_output_length: 6000           # 单次输出正文最大字符数
+node_max_chars: 850               # 单条 QQ 合并转发 Node 最大字符数
+node_max_bytes: 2200              # 单条 QQ 合并转发 Node 最大 UTF-8 字节数
+forward_nodes: true               # 是否统一打包为合并转发 Node 卡片发送
+show_reasoning: false             # 是否在 QQ 端展示思维链/思考摘要（默认关闭）
+show_commands: false              # 是否在 QQ 端展示终端命令原文及输出（默认关闭）
+auto_fallback_on_resume_error: true # 会话恢复失败时自动分叉或新建会话
 
-commands:                      # 映射的系统底层可执行命令
-  codex: "codex exec --yolo"   # 对应的 Codex CLI 启动指令
-  claude: "claude -p"          # 对应的 Claude Code 启动指令
+commands:
+  codex: "codex"
+  claude: "claude"
 ```
 
-## 如果你想做什么，应该改哪里？
+## 常见问题
 
-- **怕群友手欠乱敲指令把服务器玩坏？**
-  - 把 `permission_level` 直接拉高到 `1000`！这样就只有最高权限的 Master 本人能通过机器人戳终端，安全感拉满
-- **想接点别的命令行工具进来玩？**
-  - 在 `commands` 字典里加一条新的映射就行（比如加个 `python: "python -c"`），不过前提是那个工具已经在系统环境变量 `PATH` 里能直接跑起来哦
-- **AI 动态调用支持**：这个插件还在 `__init__.py` 里注册了 `run_cli_tool` 工具声明，只要开着 CoreReply 的 Function Calling，大模型自己觉得需要的时候也能主动喊这个终端工具来帮忙排错呢
+- **怎么修改 Codex 默认模型？**
+  - 全局默认模型位于宿主机的 `~/.codex/config.toml`（Windows 为 `%USERPROFILE%\.codex\config.toml`）中的 `model = "..."`；修改后在已有旧会话发一次 `/codex model default` 或 `/codex new` 即可生效。
+  - 若只想临时给当前会话换模型，直接发 `/codex model <模型名>` 或在 WebUI「CLI 工作台」切换即可。
+- **想让群友完全不能碰终端，只留给自己用？**
+  - 将 `permission_level` 调为 `1000`（仅 Master 权限可用），并在 WebUI 尽快修改默认登录密码。

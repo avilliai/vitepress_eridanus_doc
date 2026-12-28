@@ -252,18 +252,25 @@ context:
     trigger_turns: 5      # 几轮对话触发一次审查
 ```
 
-## 修改人设
+## 修改人设（支持 TXT 及 PNG 角色卡）
 
-人设文件全都放在 `Eridanus/data/system/chara` 文件夹里，挑一个你喜欢的填进下面这里就行~
+人设文件全都放在 `Eridanus/data/system/chara` 文件夹里，同时兼容纯文本 `.txt` 人设及标准 **PNG Chara V2/V3 角色卡**，挑一个你喜欢的填进下面这里就行~
 
 ```yaml
 persona:  # 人设
-  name: ""  # 角色名（可选，留空则读取默认配置
-  system_prompt: ""   #系统提示词（留空则使用默认角色卡内容）建议在角色卡里写好system prompt，这里留空即可。
-  chara_file: "猫娘.txt"  #角色文件名，放在data/system/chara文件夹内。如开启 gptimage2接管sd，建议使用【猫娘gptimage2.txt】
+  name: ""  # 角色名（可选，留空则读取默认配置）
+  system_prompt: ""   # 系统提示词（留空则使用默认角色卡内容）建议在角色卡里写好 system prompt，这里留空即可。
+  chara_file: "猫娘.txt"  # 支持 .txt 或 .png 角色卡文件名，放在 data/system/chara 文件夹内
 ```
 
-你也可以直接改对应的角色卡，或者自己写一张全新的人设塞进去
+也可以直接打开 **WebUI Next「能力调度 → 人设卡」**，上传、解析预览 PNG/TXT 角色卡并一键热切换。
+
+## 统一 Token 账本统计
+
+新版 CoreReply 及 `trigger_llm`、`cli_bridge` 等模块已接入全局统一 Token 账本（`data/dataBase/token_usage.db`）：
+
+- **精确优先，本地兜底**：优先记录上游接口返回的精确 `usage` 计数；若中转站未返回 `usage` 字段，系统自动使用本地字符/Token 估算器记账，避免统计恒为 0。
+- **多维可视化**：支持按总用量、模块分布（主对话 / `trigger_llm` / CLI 等）及**单用户累计消耗**实时查询，可在 **WebUI「总览」** 及 **「用户档案」** 页面查看，且完全独立于旧版 `ai_llm` 模块。
 
 ## 自动调用语音合成
 

@@ -27,7 +27,12 @@ git config --global https.proxy http://127.0.0.1:10809
 
 ## 提示 `Already up-to-date` 但仍为旧版本
 
-部分第三方镜像或加速更新源存在同步延迟。这些更新源并非由 Eridanus 项目官方维护，与 `github.com` 主仓库的同步进度取决于对应镜像站点的维护情况。
+部分第三方镜像或加速更新源存在同步延迟。官方推荐更新源优先级为：
+
+1. **首选**：GitHub 官方源（`https://github.com/AOrbitron/Eridanus.git`）
+2. **国内备用**：GitCode 同步镜像（`https://gitcode.com/faasf/Eridanus.git`）
+
+也可以在 **WebUI Next「系统配置 → 系统运维」** 中直接切换镜像源并执行在线拉取更新。
 
 ## 更新后常见报错
 
