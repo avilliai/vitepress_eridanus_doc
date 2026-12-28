@@ -2,13 +2,28 @@
 @import 'fumadocs-ui/css/black.css';
 @import 'fumadocs-ui/css/preset.css';
 
-/* 让首页及文档主容器保持透明透出全局 ASCII 水母背景，同时保持正文与导航高可读性 */
+/* 全站主布局与文档正文区保持透明，让 ASCII 水母在全屏自然游动 */
 #nd-home-layout,
-#nd-docs-layout {
-  background-color: transparent;
+#nd-docs-layout,
+#nd-page {
+  background-color: transparent !important;
 }
 
-#nd-page {
-  background-color: color-mix(in oklab, var(--color-fd-background) 82%, transparent);
-  backdrop-filter: blur(2px);
+/* 顶部导航栏与左侧边栏改为轻量半透毛玻璃，兼顾层级感与背景通透度 */
+#nd-nav,
+#nd-subnav {
+  background-color: color-mix(in oklab, var(--color-fd-background) 62%, transparent) !important;
+  backdrop-filter: blur(8px);
+}
+
+#nd-sidebar {
+  background-color: color-mix(in oklab, var(--color-fd-card) 58%, transparent) !important;
+  backdrop-filter: blur(4px);
+}
+
+/* 文档内代码块、提示框与表格保留轻量半透底色，保证清晰可读同时透出水母动态 */
+#nd-page figure,
+#nd-page .fd-codeblock {
+  background-color: color-mix(in oklab, var(--color-fd-card) 68%, transparent);
+  backdrop-filter: blur(3px);
 }

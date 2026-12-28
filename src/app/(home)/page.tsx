@@ -58,7 +58,7 @@ const features = [
 export default function HomePage() {
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-6 py-14 md:py-20">
-      <section className="mx-auto flex max-w-3xl flex-col items-center rounded-2xl border border-fd-border/70 bg-fd-background/65 px-8 py-10 text-center shadow-sm backdrop-blur-md">
+      <section className="mx-auto flex max-w-3xl flex-col items-center py-6 text-center">
         <img
           src="/eridanus.svg"
           alt="Eridanus Logo"
@@ -74,26 +74,26 @@ export default function HomePage() {
         <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
           <Link
             href="/docs/getting-started"
-            className="inline-flex items-center gap-2 rounded-lg bg-fd-primary px-5 py-2.5 text-sm font-medium text-fd-primary-foreground transition hover:opacity-90"
+            className="inline-flex items-center gap-2 rounded-lg bg-fd-primary px-5 py-2.5 text-sm font-medium text-fd-primary-foreground shadow-sm transition hover:opacity-90"
           >
             快速部署
             <ArrowRight className="size-4" />
           </Link>
           <Link
             href="/docs/configuration/webui/intro"
-            className="inline-flex items-center gap-2 rounded-lg border border-fd-border bg-fd-secondary/90 px-5 py-2.5 text-sm font-medium text-fd-secondary-foreground transition hover:bg-fd-accent"
+            className="inline-flex items-center gap-2 rounded-lg border border-fd-border/80 bg-fd-secondary/65 px-5 py-2.5 text-sm font-medium text-fd-secondary-foreground backdrop-blur-[2px] transition hover:bg-fd-accent/80"
           >
             WebUI Next
           </Link>
           <Link
             href="/docs/configuration"
-            className="inline-flex items-center gap-2 rounded-lg border border-fd-border bg-fd-background/85 px-5 py-2.5 text-sm font-medium text-fd-foreground transition hover:bg-fd-accent"
+            className="inline-flex items-center gap-2 rounded-lg border border-fd-border/80 bg-fd-background/55 px-5 py-2.5 text-sm font-medium text-fd-foreground backdrop-blur-[2px] transition hover:bg-fd-accent/80"
           >
             功能手册
           </Link>
           <Link
             href="/docs/sdk"
-            className="inline-flex items-center gap-2 rounded-lg border border-fd-border bg-fd-background/85 px-5 py-2.5 text-sm font-medium text-fd-foreground transition hover:bg-fd-accent"
+            className="inline-flex items-center gap-2 rounded-lg border border-fd-border/80 bg-fd-background/55 px-5 py-2.5 text-sm font-medium text-fd-foreground backdrop-blur-[2px] transition hover:bg-fd-accent/80"
           >
             开发文档
           </Link>
@@ -107,9 +107,9 @@ export default function HomePage() {
             <Link
               key={item.title}
               href={item.href}
-              className="group rounded-xl border border-fd-border/80 bg-fd-card/78 p-6 backdrop-blur-md transition hover:border-fd-foreground/35 hover:bg-fd-accent/70"
+              className="group rounded-xl border border-fd-border/75 bg-fd-card/42 p-6 backdrop-blur-[2px] transition hover:border-fd-foreground/35 hover:bg-fd-card/65 dark:bg-fd-card/46 dark:hover:bg-fd-card/70"
             >
-              <div className="mb-3 inline-flex size-10 items-center justify-center rounded-lg bg-fd-secondary/90 text-fd-foreground">
+              <div className="mb-3 inline-flex size-10 items-center justify-center rounded-lg bg-fd-secondary/75 text-fd-foreground">
                 <Icon className="size-5" />
               </div>
               <h2 className="text-base font-semibold text-fd-foreground">
@@ -127,10 +127,10 @@ export default function HomePage() {
         <section className="mt-5">
           <Link
             href={features[6].href}
-            className="group flex flex-col items-start justify-between gap-4 rounded-xl border border-fd-border/80 bg-fd-card/78 p-6 backdrop-blur-md transition hover:border-fd-foreground/35 hover:bg-fd-accent/70 sm:flex-row sm:items-center"
+            className="group flex flex-col items-start justify-between gap-4 rounded-xl border border-fd-border/75 bg-fd-card/42 p-6 backdrop-blur-[2px] transition hover:border-fd-foreground/35 hover:bg-fd-card/65 sm:flex-row sm:items-center dark:bg-fd-card/46 dark:hover:bg-fd-card/70"
           >
             <div className="flex items-start gap-4">
-              <div className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg bg-fd-secondary/90 text-fd-foreground">
+              <div className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg bg-fd-secondary/75 text-fd-foreground">
                 <Blocks className="size-5" />
               </div>
               <div>

@@ -542,7 +542,7 @@ export function AsciiJellyfishBackdrop() {
 
   if (!mounted) return null;
 
-  const canvasOpacity = isHome ? (isDark ? 0.92 : 0.86) : isDark ? 0.34 : 0.28;
+  const canvasOpacity = isHome ? (isDark ? 0.96 : 0.92) : isDark ? 0.56 : 0.48;
 
   return (
     <>
