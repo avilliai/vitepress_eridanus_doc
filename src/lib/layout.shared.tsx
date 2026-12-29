@@ -5,7 +5,18 @@ export function baseOptions(): BaseLayoutProps {
     nav: {
       title: (
         <span className="flex items-center gap-2 font-semibold">
-          <img src="/eridanus.svg" alt="Eridanus" className="size-6" />
+          <span className="inline-flex size-6 shrink-0 items-center justify-center">
+            <img
+              src="/brand/eridanus-starwing-light.svg"
+              alt="Eridanus"
+              className="size-6 dark:hidden"
+            />
+            <img
+              src="/brand/eridanus-starwing-dark.svg"
+              alt="Eridanus"
+              className="hidden size-6 dark:block"
+            />
+          </span>
           <span>Eridanus</span>
         </span>
       ),

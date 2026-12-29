@@ -11,7 +11,11 @@ export const metadata: Metadata = {
   },
   description: '基于 OneBot v11 / Milky 协议的 QQ 机器人框架文档',
   icons: {
-    icon: '/logo.ico',
+    icon: [
+      { url: '/brand/eridanus-starwing.svg', type: 'image/svg+xml' },
+      { url: '/logo.ico', sizes: 'any' },
+    ],
+    apple: '/brand/apple-touch-icon.png',
   },
 };
 
