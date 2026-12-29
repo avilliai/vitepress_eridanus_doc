@@ -3,7 +3,7 @@ title: 项目架构、目录拓扑及启动链路
 description: 结合最新源码梳理 Eridanus 的分层架构、OneBot/Milky 双协议入口以及插件扫描机制
 ---
 
-动手写代码之前，花 3 分钟看懂 Eridanus 整个项目的骨架，后面查源码、放文件、排报错都会事半功倍。
+在编写插件之前，建议先了解 Eridanus 的目录分层、启动顺序及插件发现机制，后续查阅源码、组织文件或排查异常会更加清晰。
 
 ---
 
@@ -51,7 +51,7 @@ Eridanus/
 ├── run/                           # 业务插件生态目录（每个子文件夹就是一个独立插件）
 │   ├── common_config/             # 全局配置：basic_config.yaml、censor_group.yaml、censor_user.yaml
 │   ├── core_reply/                # 新版 AI 对话中枢（CoreReply、RAG、记忆槽位、SkillLoader）
-│   ├── cli_bridge/                # Codex / Claude CLI 交互终端助手 v2（现代插件标杆参考）
+│   ├── cli_bridge/                # Codex / Claude CLI 交互终端助手 v2（完整插件参考实现）
 │   ├── scheduled_tasks/           # 动态定时任务及自然语言提醒插件
 │   ├── basic_plugin/              # 天气、搜图、占卜、系统状态等基础功能
 │   ├── system_plugin/             # 个人信息、签到、权限管理、Mface 表情记录
@@ -60,7 +60,7 @@ Eridanus/
 │
 ├── skills/                        # CoreReply 动态加载的官方 Skill 风格技能包（每包一个 SKILL.md）
 ├── data/                          # 运行时持久化数据（数据库 data/dataBase/*.db、缓存图片、语音、人设卡）
-│                                  # ⚠️ 严禁把运行期数据库/缓存写进 run/ 目录！
+│                                  # 注意：运行期数据库和缓存不要写进 run/ 目录
 └── web/                           # WebUI Next 后端（server_new.py、webui_v2_api.py）及内置前端 dist/
 ```
 
@@ -68,7 +68,7 @@ Eridanus/
 
 ## 2. `main.py` 启动时的真实执行顺序
 
-当你执行 `python main.py` 时，框架会严格按以下顺序把整个系统拉起来：
+执行 `python main.py` 后，框架按以下顺序完成初始化：
 
 ```text
 1. YAMLManager("run")
@@ -93,23 +93,23 @@ Eridanus/
 
 ---
 
-## 3. 新手 & Agent 必须牢记的目录放置规则
+## 3. 插件目录放置约定
 
-一个标准插件位于 `run/<你的插件名>/`，内部目录请严格按这个分工放：
+一个标准插件位于 `run/<插件名>/`，建议按以下职责划分文件：
 
 ```text
 run/my_plugin/
-├── __init__.py       # 必填！可声明 plugin_description / dynamic_imports / function_declarations
-├── main.py           # 顶层入口文件：放 def main(bot, config): 及 plugin_cleanup()
-├── config.yaml       # 插件配置：YAMLManager 自动挂在 config.my_plugin.config，WebUI 自动可视化
-└── service/          # ⭐ 强烈推荐把纯业务代码、HTTP 客户端、数据库封装放在 service/ 子包里！
+├── __init__.py       # 必需：可声明 plugin_description / dynamic_imports / function_declarations
+├── main.py           # 顶层入口文件：定义 def main(bot, config): 及 plugin_cleanup()
+├── config.yaml       # 插件配置：YAMLManager 自动挂载至 config.my_plugin.config，并接入 WebUI 配置中心
+└── service/          # 业务代码、HTTP 客户端、数据库封装统一放在 service/ 子包中
     ├── __init__.py
     └── worker.py
 ```
 
-<Callout type="warn" title="为什么业务代码要放进 service/ 子包？">
+<Callout type="warn" title="为什么业务代码应放在 service/ 子包中">
 源码 `PluginAwareExtendBot.py`（第 1121 行）及 `main_func_detector.py` 明确规定：
-1. 插件加载器只会扫描 `run/<插件名>/` **第一层** `.py` 文件里的 `main()` 作为插件入口；
-2. 子目录 `service`、`services`、`clients`、`utils`、`lib`、`libs`、`config`、`configs` 会被跳过，避免把工具脚本里的 `def main():` 误当成插件入口执行！
-3. **运行期产生的数据文件**（`.db`、`.json`、图片缓存、临时文件）一律写到项目根目录的 `data/` 下，绝对不要往 `run/<插件名>/` 里动态写 `.yaml` 或 `.py`，否则会反复触发热重载！
+1. 插件加载器只会扫描 `run/<插件名>/` **第一层** `.py` 文件中的 `main()` 作为插件入口；
+2. 子目录 `service`、`services`、`clients`、`utils`、`lib`、`libs`、`config`、`configs` 会被跳过，避免把辅助脚本中的 `def main():` 误判为插件入口执行；
+3. **运行期产生的数据文件**（`.db`、`.json`、图片缓存、临时文件）一律写入项目根目录的 `data/`，不要向 `run/<插件名>/` 动态写入 `.yaml` 或 `.py`，否则会反复触发文件监听重载。
 </Callout>

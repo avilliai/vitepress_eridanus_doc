@@ -3,9 +3,7 @@ title: 插件生命周期、热重载及 plugin_cleanup
 description: 深入理解 PluginManager 线程池执行机制、LifecycleMetaEvent 后台任务启动、安全热重载回滚及资源清理钩子
 ---
 
-很多插件“刚启动好好的，一热重载就发两条重复消息”或“在 `main()` 里启动后台任务直接报 `RuntimeError: no running event loop`”，根源都在于没吃透 `PluginManager`（`framework_common/framework_util/PluginAwareExtendBot.py`）的真实生命周期。
-
-本课把这套机制一次讲透。
+插件在热重载后重复响应，或在启动后台任务时报 `RuntimeError: no running event loop`，根本原因都在于 `PluginManager`（`framework_common/framework_util/PluginAwareExtendBot.py`）的执行模型。本节梳理插件从加载、运行到卸载重载的完整生命周期。
 
 ---
 
@@ -49,15 +47,15 @@ description: 深入理解 PluginManager 线程池执行机制、LifecycleMetaEve
 
 ---
 
-## 3. 致命陷阱：为什么绝不能在 `main(bot, config)` 里直接 `asyncio.create_task()`？
+## 3. 不要在 `main(bot, config)` 中直接调用 `asyncio.create_task()`
 
-查看 `PluginAwareExtendBot.py` 中的 `_run_plugin_function` 源码就能明白原因：
+对照 `PluginAwareExtendBot.py` 中的 `_run_plugin_function` 实现可以明确原因：
 
-- `PluginManager` 为了避免插件导入阻塞主事件循环，会把 `main(bot, config)` 丢到 **`ThreadPoolExecutor` 工作线程**里执行；
-- 如果你写的是同步 `def main(bot, config):`，工作线程里**根本没有运行中的 asyncio 事件循环**，直接调 `asyncio.create_task(...)` 会当场抛出 `RuntimeError: no running event loop`；
-- 即使你写成 `async def main(bot, config):`，框架也只是在工作线程里临时 `asyncio.new_event_loop()` 跑完就**立刻 `loop.close()`**，你在里面创建的后台 Task 会瞬间被销毁！
+- `PluginManager` 为避免插件导入阻塞主事件循环，会在 **`ThreadPoolExecutor` 工作线程**中调用 `main(bot, config)`；
+- 当 `main(bot, config)` 为同步函数时，工作线程内没有运行中的 asyncio 事件循环，直接调用 `asyncio.create_task(...)` 会抛出 `RuntimeError: no running event loop`；
+- 即使将其写为 `async def main(bot, config):`，框架也仅在工作线程中创建临时 `asyncio.new_event_loop()`，待 `main()` 返回后立即执行 `loop.close()`，期间创建的后台 Task 会随即失效。
 
-### ✅ 正确做法：在 `LifecycleMetaEvent` 中拉起后台任务
+### 正确做法：在 `LifecycleMetaEvent` 中启动后台任务
 
 `@bot.on(LifecycleMetaEvent)` 的回调函数运行在 **主进程常驻事件循环** 中。同时要注意 **DualBot 双通道防护**（副 Bot 连接时也会发 `LifecycleMetaEvent`，必须跳过 `from_secondary=True`），并保留全局任务句柄以便热重载时取消：
 
@@ -112,49 +110,49 @@ def main(bot, config):
             _worker_task = asyncio.create_task(_poll_loop(bot, config), name="my-watcher-poll")
 ```
 
-> **提示**：如果你的后台需求是“每天几点 / 每隔 N 分钟执行一次且重启不丢失”，优先直接使用框架内置的 [DynamicScheduler 动态定时调度器](/docs/framework/database-scheduler)，连后台循环都不用自己写！
+> **提示**：如果后台需求是按时间表或固定周期执行且重启后保留，优先使用框架内置的 [DynamicScheduler 动态定时调度器](/docs/framework/database-scheduler)，无需自行维护后台轮询循环。
 
 ---
 
-## 4. 必须掌握：`plugin_cleanup()` 卸载清理钩子
+## 4. `plugin_cleanup()` 卸载清理钩子
 
-每次热重载或全量重载时，`PluginManager.unload_plugin()` 会按以下顺序安全卸载旧插件：
+每次热重载或全量重载时，`PluginManager.unload_plugin()` 会按以下顺序卸载旧插件：
 
 1. 收集 `sys.modules` 中该插件包（`run.<plugin>`）及全部已加载子模块（`run.<plugin>.*`）；
 2. **在不持有同步线程锁的前提下**，对每个模块按优先级查找 `plugin_cleanup`、`cleanup`、`close`、`shutdown` 四个函数名之一（支持同步 `def` 和异步 `async def`），找到即执行；
 3. 清理 `bot._plugin_handlers[plugin_name]` 注册的所有事件处理器；
 4. 清理 `sys.modules` 中 `run.<plugin>.*` 的全部模块缓存，并执行内存裁剪（`trim_process_memory`）。
 
-**以下资源必须在 `plugin_cleanup()` 中显式释放**，否则热重载几次后一定会出现“幽灵任务”“端口被占”或“文件锁冲突”：
+**以下资源应当在 `plugin_cleanup()` 中显式释放**，否则在多次热重载后会出现残留后台任务、端口占用或文件锁冲突：
 
 - 通过 `asyncio.create_task()` 启动的后台轮询任务；
 - 模块级复用的 `httpx.AsyncClient` / `aiohttp.ClientSession` 连接池；
-- 常驻子进程（参考 `run/cli_bridge/main.py` 卸载时关闭 Codex / Claude 后台进程的做法）；
+- 常驻子进程（可参考 `run/cli_bridge/main.py` 在卸载时释放 Codex / Claude 后台进程的实现）；
 - 打开的文件句柄、自定义本地端口监听器或外部 SDK 会话。
 
 ---
 
-## 5. 热重载机制、防雪崩及自动回滚
+## 5. 热重载防抖、限流及失败回滚
 
-`PluginManager` 对运行期文件监听做了深度加固，了解这些规则能帮你避开调试困惑：
+`PluginManager` 对运行期文件监听做了以下防抖及容错处理：
 
-- **1.2 秒尾部防抖 + Blake2b 内容摘要**：连续保存多个 `.py` 文件时，合并为一次单插件重载；仅触碰时间戳不改内容的伪修改事件直接忽略。
-- **自动忽略的非源码目录**：插件目录下的 `data`、`log`、`logs`、`cache`、`__pycache__`、`.git`、`temp`、`tmp` 变更均不会触发重载。
-- **并发限流（最多同时 2 个插件）**：避免多插件同时重载时争抢 Python 导入锁导致线程池死锁。
-- **快照自动回滚**：重载前自动快照旧模块引用和旧事件处理器；如果新改的代码有 `SyntaxError` 或 `ImportError`，框架会打印错误并**自动回滚到旧版处理器**，保证机器人原有功能不瘫痪。
-- **YAML 重载豁免列表**：`resource_collector`、`scheduled_tasks`、`live2d` 三个插件已列入 `_yaml_reload_excluded_plugins`，修改它们的 YAML 仅热更新字典而不重启整个插件。
+- **1.2 秒尾部防抖 + Blake2b 内容摘要**：连续保存多个 `.py` 文件时会合并为一次单插件重载；仅修改时间戳而不改内容的事件会被跳过。
+- **自动忽略非源码目录**：插件目录下的 `data`、`log`、`logs`、`cache`、`__pycache__`、`.git`、`temp`、`tmp` 变更不会触发重载。
+- **并发限流（最多同时 2 个插件）**：避免多插件同时重载时争抢 Python 导入锁。
+- **快照自动回滚**：重载前快照旧模块引用和旧事件处理器；如果新代码存在 `SyntaxError` 或 `ImportError`，框架会记录错误并**自动回滚至旧版处理器**，保证原有功能不受影响。
+- **YAML 重载豁免列表**：`resource_collector`、`scheduled_tasks`、`live2d` 已列入 `_yaml_reload_excluded_plugins`，修改它们的 YAML 仅热更新内存字典而不重载插件。
 
 ---
 
 ## 6. `ExtendBot` 框架级黑白名单过滤及耗时监控
 
-派发给任何插件的事件，都已经过底层 `ExtendBot`（`framework_common/framework_util/websocket_fix.py`）和 `HandlerMonitor` 的前置治理：
+事件在派发给插件前，均经过 `ExtendBot`（`framework_common/framework_util/websocket_fix.py`）和 `HandlerMonitor` 处理：
 
-1. **群/用户黑白名单过滤**：依据 `run/common_config/basic_config.yaml` 中的 `group_handle_logic` / `user_handle_logic`（`blacklist` 或 `whitelist`），结合 `run/common_config/censor_group.yaml` 及 `run/common_config/censor_user.yaml` 自动放行或静默拦截。插件内部**不需要重复写全局黑白名单**。
-2. **慢回调耗时警告（`HandlerMonitor`）**：当某个事件处理器单次执行耗时超过阈值（默认 10 秒）时，日志会输出黄色警告并定位具体源码文件。如果你看到自己插件触发了该警告，检查是否误用了同步阻塞 IO，或把耗时任务放进后台 `asyncio.create_task()` 异步回发。
+1. **群/用户黑白名单过滤**：依据 `run/common_config/basic_config.yaml` 中的 `group_handle_logic` / `user_handle_logic`（`blacklist` 或 `whitelist`），结合 `run/common_config/censor_group.yaml` 及 `run/common_config/censor_user.yaml` 自动放行或静默拦截。插件内部无需重复实现全局黑白名单。
+2. **慢回调耗时警告（`HandlerMonitor`）**：当某个事件处理器单次执行耗时超过阈值（默认 10 秒）时，日志会输出警告并标明源码位置。如遇到该告警，应排查是否存在同步阻塞 IO，或将耗时操作转入后台 `asyncio.create_task()` 异步回发。
 
 ---
 
-## 下一课
+## 下一节
 
-掌握生命周期后，接下来学习如何复用框架自带的用户权限、SQLite 数据库、统一 Token 账本及跨时区定时调度：[用户权限、数据库、Token 账本及定时调度](/docs/framework/database-scheduler)。
+了解插件生命周期后，下一节介绍框架内置的用户权限、SQLite 数据库、统一 Token 账本及定时调度能力：[用户权限、数据库、Token 账本及定时调度](/docs/framework/database-scheduler)。

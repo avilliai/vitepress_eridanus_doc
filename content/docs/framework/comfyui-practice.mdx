@@ -3,9 +3,9 @@ title: 进阶实战：使用内置 ComfyUI 客户端开发生图插件
 description: 复用框架内置 ComfyUIClient / ComfyWorkflow，实现带代理支持、延迟撤回、NSFW 审核及 AI Function Calling 的完整生图插件
 ---
 
-前面几课我们逐个拆解了插件结构、消息收发、YAML 配置、生命周期及 Function Calling。这一课通过一个真实项目里可以直接跑起来的 **ComfyUI 生图插件**，把所有知识点串成一条完整的生产级链路。
+本节以一个可直接运行的 **ComfyUI 文生图插件**为例，将前文介绍的目录分层、YAML 配置、消息组件、异步任务、内容审核及 Function Calling 整合为完整实现。
 
-> Eridanus 已经在 `run/comfyui_api/comfy_api/` 中内置了完善的异步客户端 `ComfyUIClient`（支持 HTTP + WebSocket 进度监听、Token 鉴权、代理转发、重试下载）以及流式工作流参数替换器 `ComfyWorkflow`，**完全不需要从零手写 HTTP 轮询**！
+> Eridanus 已在 `run/comfyui_api/comfy_api/` 中内置异步客户端 `ComfyUIClient`（支持 HTTP + WebSocket 进度监听、Token 鉴权、代理转发、重试下载）以及工作流参数替换器 `ComfyWorkflow`，无需自行编写 HTTP 队列提交和状态轮询逻辑。
 
 ---
 
@@ -20,7 +20,7 @@ description: 复用框架内置 ComfyUIClient / ComfyWorkflow，实现带代理�
 
 ---
 
-## 2. 第二步：规划生产级插件目录结构
+## 2. 第二步：规划插件目录结构
 
 遵守 Eridanus 目录分层规范（入口放顶层，业务封装放 `service/`，工作流模板随插件走，配置走 `config.yaml`）：
 
@@ -178,7 +178,7 @@ async def call_comfy_draw(bot, event, config, prompt: str):
 
 ## 5. 第五步：同时接入 QQ 指令和 AI Function Calling
 
-把业务和事件监听拆开后，你会发现同时接两套入口只需要极少代码：
+将核心生图逻辑独立到 `service/` 后，可同时复用给 QQ 指令和 Function Calling：
 
 ### `run/my_comfy/main.py`（QQ 指令入口）
 
@@ -238,10 +238,10 @@ function_declarations = [
 ]
 ```
 
-完成这五个文件后，群友既可以直接发 `#cui 1girl, starry sky, anime` 精准生图，也可以直接对机器人说“帮我用 ComfyUI 画一张星空下的少女”，CoreReply 会自动把中文润色成英文 Prompt 后调起 `call_comfy_draw`！
+完成上述五个文件后，该插件既支持通过 `#cui 1girl, starry sky, anime` 显式指令触发，也支持由 CoreReply 在自然语言对话中自动整理提示词并调用 `call_comfy_draw`。
 
 ---
 
-## 下一课
+## 下一节
 
-到这里所有核心开发技能已全部打通。最后一课专门为你和 AI Coding Agent 整理了实战中最关键的规则手册：[AI Agent 开发规范、调试工作流及避坑清单](/docs/framework/agent-guide)。
+下一节总结 Eridanus 插件开发中的核心约束、常见错误对照及验收流程：[AI Agent 开发规范、调试工作流及常见错误对照](/docs/framework/agent-guide)。

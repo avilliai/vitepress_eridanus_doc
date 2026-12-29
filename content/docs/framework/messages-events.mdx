@@ -5,7 +5,7 @@ description: 掌握 ExtendBot / MilkyAdapter 统一收发接口、强类型事�
 
 在 Eridanus 中，用户既可能连接 **OneBot v11**（NapCat、LLOneBot、Lagrange、SnowLuma），也可能连接 **Milky**（Yogurt、Nadir），同时还可能通过 **WebUI Next / Android App / Live2D** 的内部副 Bot（`DualBotManager`）发消息。
 
-只要遵循本页的统一写法，你写的一套插件代码就能**零修改同时运行在所有协议端和 WebUI 上**。
+遵循本页的统一接口规范后，同一套插件代码无需针对协议端编写分支逻辑，即可在各协议端和 WebUI 中正常运行。
 
 ---
 
@@ -32,7 +32,7 @@ from developTools.event.events import GroupMessageEvent, PrivateMessageEvent, is
 @bot.on(GroupMessageEvent)
 @bot.on(PrivateMessageEvent)
 async def on_msg(event):
-    # 1. 必须先过滤 Bot 自己发的消息（Milky 开启 reportSelfMessage 时极易死循环！）
+    # 1. 过滤 Bot 自己发出的消息（Milky 开启 reportSelfMessage 时，未过滤会引发自身消息循环）
     if is_self_message_event(event, getattr(bot, "id", None)):
         return
 
@@ -119,9 +119,9 @@ else:
 
 ## 3. OneBot v11 / Milky / 副 Bot 兼容注意事项
 
-虽然 `MilkyAdapter` 已将绝大部分接口对齐到 OneBot v11 风格，但有 **4 处细节** 写插件时必须留意：
+虽然 `MilkyAdapter` 已将主要接口对齐到 OneBot v11 风格，但以下 **4 处细节**在编写插件时仍需留意：
 
-| 场景 | 踩坑点 | 推荐兼容写法 |
+| 场景 | 常见差异 | 推荐兼容写法 |
 | :--- | :--- | :--- |
 | **自身消息回环** | Milky 默认可能开启 `reportSelfMessage: true`，Bot 自己发的消息也会作为事件回调进来 | 所有消息处理器第一行写 `if is_self_message_event(event, getattr(bot, "id", None)): return` |
 | **撤回 / 查原消息** | Milky 撤回及查原消息需要知道会话上下文（`group_id` 或 `user_id`），仅传 `message_id` 在缓存过期时可能失败 | 优先使用 `await bot.delay_recall(msg, 15)`；手动调用 `recall` / `get_msg` 时，用 `inspect.signature` 或按存在性传入 `group_id` / `user_id` |
@@ -130,9 +130,9 @@ else:
 
 ---
 
-## 4. 全流程非阻塞铁律
+## 4. 异步非阻塞原则
 
-Eridanus 运行在单线程 `asyncio` 事件循环上，`HandlerMonitor` 默认会对耗时超过阈值的处理器打印黄色超时警告：
+Eridanus 运行在单线程 `asyncio` 事件循环上，`HandlerMonitor` 会对耗时超过阈值的事件处理器打印超时警告：
 
 - **禁止**在 `async def` 回调里调用 `time.sleep()`、同步 `requests.get()` 或同步 `subprocess.run()`。
 - **网络请求**：统一使用 `httpx.AsyncClient` 或 `framework_common.ToolKits.util.Util().network`。

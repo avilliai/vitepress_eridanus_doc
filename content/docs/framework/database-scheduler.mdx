@@ -3,7 +3,7 @@ title: 用户权限、数据库、Token 账本及定时调度
 description: 复用 Eridanus 内置的 User 权限数据库、SQLite WAL 持久化规范、统一 token_usage 账本及跨时区 DynamicScheduler 调度器
 ---
 
-开发稍复杂的插件时，往往绕不开四件事：**查用户权限、持久化业务数据、统计大模型 Token 消耗、定时提醒或后台巡检**。Eridanus 已经把这四套基础设施做成了框架公共层，直接导入即可复用，并且数据会**自动同步展示在 WebUI Next 和 Android 客户端**上。
+插件在涉及权限校验、业务数据持久化、大模型 Token 计费统计及定时任务时，可直接复用 Eridanus 框架公共层提供的四套组件，相关数据会自动同步展示在 WebUI Next 和 Android 客户端中。
 
 ---
 
@@ -86,7 +86,7 @@ async def check_permission(user_id: int, config, required: int = 100, master_onl
 
 1. **WebUI Next「数据库管理」和 Android 客户端会自动扫描 `data/dataBase/` 下的 `.db` 文件**，用户无需写 SQL 就能可视化浏览、搜索、修改你的表；
 2. 必须开启 **WAL 模式 + `busy_timeout`**，避免异步并发读写时报 `database is locked`；
-3. 版本升级新增字段时，用 `PRAGMA table_info(...)` + `ALTER TABLE ADD COLUMN` 实现**无损热迁移**，绝不让用户手动删库。
+3. 版本升级新增字段时，通过 `PRAGMA table_info(...)` + `ALTER TABLE ADD COLUMN` 实现**无损热迁移**，避免升级时破坏已有数据。
 
 ```python
 # -*- coding: utf-8 -*-
@@ -117,7 +117,7 @@ async def ensure_db():
         col_defs = ", ".join(f"{k} {v}" for k, v in EXPECTED_COLUMNS.items())
         await db.execute(f"CREATE TABLE IF NOT EXISTS records ({col_defs});")
 
-        # 增量热迁移：老库缺什么列就补什么列
+        # 增量热迁移：自动补齐缺失字段
         async with db.execute("PRAGMA table_info(records);") as cur:
             existing = {row[1].lower() for row in await cur.fetchall()}
         for col_name, col_def in EXPECTED_COLUMNS.items():
@@ -137,8 +137,8 @@ async def ensure_db():
 如果你的插件自己调用了 OpenAI 兼容或 Gemini 大模型接口，强烈建议接入框架统一的 `token_usage` 账本（落盘在 `data/dataBase/token_usage.db`）：
 
 - **上游精确值优先**：自动兼容 OpenAI `usage` 和 Gemini `usageMetadata`；
-- **本地轻量 BPE 自动兜底**：哪怕用户用的是不返回 `usage` 的公益站/中转站，也会自动按中英混合、代码、图片瓦片（258 tokens/图）、工具调用 JSON 近似估算并标注 `source="estimated"`；
-- **实时联动总览大盘**：入账后自动出现在 WebUI Next 和 Android 总览页的「累计 Token 消耗」和「24 小时活跃曲线」中，且异常时内部吞掉错误，**绝不阻断业务回复**。
+- **本地轻量 BPE 自动兜底**：当上游接口未返回 `usage` 字段时，自动按中英混合、代码、图片瓦片（258 tokens/图）、工具调用 JSON 进行本地估算并标注 `source="estimated"`；
+- **实时联动总览大盘**：入账后自动汇总至 WebUI Next 和 Android 总览页的「累计 Token 消耗」和「24 小时活跃曲线」，内部捕获异常，不会阻断主业务流程。
 
 ```python
 from framework_common.database_util.token_usage import (
@@ -253,6 +253,6 @@ ok = await scheduler.remove_task("task_abc123456789")
 
 ---
 
-## 下一课
+## 下一节
 
-到这里你已经能独立开发绝大多数传统指令型及后台巡检型插件了。下一课进入 Eridanus 最具特色的 AI 能力集成：[Function Calling 工具及 CoreReply Skills](/docs/framework/function-calling)。
+下一节介绍如何将插件能力接入 CoreReply 对话系统：[Function Calling 工具及 CoreReply Skills](/docs/framework/function-calling)。

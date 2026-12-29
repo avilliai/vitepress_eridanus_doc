@@ -1,17 +1,17 @@
 ---
-title: AI Agent 开发规范、调试工作流及避坑清单
-description: 面向人类开发者及 Codex / Claude / Cursor / Antigravity 等 AI Coding Agent 的 Eridanus 硬约束手册、12 个真实踩坑对照及端到端验证流程
+title: AI Agent 开发规范、调试工作流及常见错误对照
+description: 面向人类开发者及 Codex / Claude / Cursor / Antigravity 等 AI Coding Agent 的 Eridanus 架构约束、12 项常见错误对照及验收流程
 ---
 
-本页专门为两类读者编写：
+本页面向两类读者：
 - **使用 AI Coding Agent（Codex CLI、Claude Code、Cursor、Antigravity 等）辅助开发 Eridanus 插件的开发者**；
-- **直接读取本文档站以理解项目开发规范的 AI Agent 本身**。
+- **直接读取本文档站以理解项目开发规范的 AI Agent**。
 
-所有规则均来自 Eridanus 真实源码和线上踩坑复盘。严格遵守本页清单，可以把插件一次性跑通率提升到 95% 以上。
+以下规则均对照 Eridanus 源码及常见运行时故障整理，有助于降低调试成本并避免隐蔽问题。
 
 ---
 
-## 1. 安全红线（最高优先级，不可妥协）
+## 1. 安全规范（最高优先级）
 
 1. **严禁写入或提交明文密钥和私人接口**：
    - 用户临时提供用于联调的 API Key、Token、GitHub PAT、私人中转网关 URL，**绝对禁止**写入任何 `.py`、`.yaml`、`.json`、`.md` 或测试文件。
@@ -38,11 +38,11 @@ description: 面向人类开发者及 Codex / Claude / Cursor / Antigravity 等 
 
 ---
 
-## 3. 十二大真实踩坑对照表（❌ 错误 vs ✅ 正确）
+## 3. 常见错误及正确写法对照（12 项）
 
-### 坑 1：臆造 `User.get_user()` 或 `user.coin` / `user.gold`
+### 1. 误用不存在的 `User.get_user()` 或 `user.coin` / `user.gold`
 
-旧教程或模型幻觉经常写出不存在的静态方法或金币字段，运行时直接报 `AttributeError`。
+部分旧资料或代码补全会生成不存在的静态方法或金币字段，运行时会抛出 `AttributeError`。
 
 ```python
 # ❌ 错误：User 类既没有 get_user 静态方法，也没有 coin/gold 字段
@@ -60,9 +60,9 @@ days = await get_signed_days(event.user_id)
 
 ---
 
-### 坑 2：在 `def main(bot, config):` 里直接调 `asyncio.create_task()`
+### 2. 在 `def main(bot, config):` 中直接调用 `asyncio.create_task()`
 
-`main()` 运行在线程池工作线程中，直接建任务要么报 `RuntimeError: no running event loop`，要么在临时 loop 关闭时被瞬间销毁。
+`main()` 运行在线程池工作线程中，直接创建任务会抛出 `RuntimeError: no running event loop`，或在临时事件循环关闭后失效。
 
 ```python
 # ❌ 错误：在 main() 内部直接 create_task
@@ -84,7 +84,7 @@ def main(bot, config):
 
 ---
 
-### 坑 3：忘记过滤 Bot 自己发的消息，导致 Milky 下死循环刷屏
+### 3. 未过滤 Bot 自身消息，导致 Milky 协议下循环触发
 
 Milky（如 Yogurt）在启用 `reportSelfMessage: true` 时会把机器人自己发出的消息再次推送回来。
 
@@ -106,7 +106,7 @@ async def on_msg(event):
 
 ---
 
-### 坑 4：热重载不写 `plugin_cleanup()`，导致后台任务 / 子进程泄漏
+### 4. 未提供 `plugin_cleanup()`，导致热重载后后台任务或子进程残留
 
 插件热重载时旧模块会从 `sys.modules` 卸载，但旧模块启动的后台 Task、HTTP 连接池和子进程不会自动消失。
 
@@ -128,7 +128,7 @@ async def plugin_cleanup():
 
 ---
 
-### 坑 5：调用 `config.register_reload_callback(cb)` 不传 `key=`
+### 5. 调用 `config.register_reload_callback(cb)` 时未传 `key=`
 
 ```python
 # ❌ 错误：每次热重载都会新增一个新闭包引用，改一次配置触发 N 次回调
@@ -140,7 +140,7 @@ config.register_reload_callback(on_reload, key="my_plugin_reload_hook")
 
 ---
 
-### 坑 6：把运行期高频状态写入 `run/<plugin>/*.yaml`
+### 6. 将运行期高频状态写入 `run/<plugin>/*.yaml`
 
 ```python
 # ❌ 错误：每收到一条消息都写 run/my_plugin/stats.yaml -> 触发 YAMLManager -> 持续重载整个插件
@@ -152,7 +152,7 @@ DB_PATH = "data/dataBase/my_plugin.db"
 
 ---
 
-### 坑 7：同时监听群聊和私聊，却直接访问 `event.group_id`
+### 7. 同时监听群聊和私聊时直接访问 `event.group_id`
 
 ```python
 # ❌ 错误：私聊事件没有 group_id 属性，直接抛 AttributeError
@@ -167,7 +167,7 @@ async def handler(event):
 
 ---
 
-### 坑 8：在异步处理器中执行同步阻塞 IO
+### 8. 在异步事件处理器中执行同步阻塞 IO
 
 ```python
 # ❌ 错误：卡死整个机器人事件循环，触发 HandlerMonitor 超时警告
@@ -184,7 +184,7 @@ await asyncio.sleep(5)
 
 ---
 
-### 坑 9：把几千字超长文本塞进单个 QQ `Node` 合并转发节点
+### 9. 将超长文本直接塞入单个 QQ `Node` 合并转发节点
 
 QQ 协议会直接拒收超长单节点合并转发。
 
@@ -199,7 +199,7 @@ nodes = [Node(user_id=bot_uin, nickname="Bot", content=[Text(c)]) for c in chunk
 
 ---
 
-### 坑 10：`function_declarations` 多包了一层 OpenAI 外壳
+### 10. `function_declarations` 多包裹了一层 OpenAI 外壳
 
 ```python
 # ❌ 错误：多包了 {"type": "function", "function": ...}
@@ -215,7 +215,7 @@ function_declarations = [
 
 ---
 
-### 坑 11：在插件根目录放置带 `def main():` 的辅助脚本
+### 11. 在插件根目录放置包含 `def main():` 的辅助脚本
 
 ```python
 # ❌ 错误：run/my_plugin/helper.py 里写了 def main():，会被 PluginManager 误当入口调用
@@ -224,7 +224,7 @@ function_declarations = [
 
 ---
 
-### 坑 12：耗时超过 15 秒的 Function Calling 工具阻塞主回复模型
+### 12. 耗时超过 15 秒的 Function Calling 工具阻塞主回复模型
 
 ```python
 # ❌ 错误：工具里 await 一个耗时 60 秒的外部任务，锁死 CoreReply 并在用户插话时被取消
@@ -260,7 +260,7 @@ fake_event = SimpleNamespace(
     pure_text="你好世界",
     sender=SimpleNamespace(user_id=10001, nickname="Tester", card=""),
 )
-fake_bot = SimpleNamespace(id=3552663628, send=AsyncMock())
+fake_bot = SimpleNamespace(id=1000000, send=AsyncMock())
 ```
 
 ### 第 3 步：WebUI Next 沙箱实测（零打扰）

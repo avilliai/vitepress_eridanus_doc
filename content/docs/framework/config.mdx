@@ -82,9 +82,9 @@ config.save_yaml("config", "my_plugin")
 
 ---
 
-## 4. 监听配置变更回调（务必传 `key=` 去重！）
+## 4. 监听配置变更回调（必须传入 `key=` 去重）
 
-如果你的插件把某些配置项（如正则表达式、HTTP 客户端超时、模型客户端）缓存到了内存变量中，希望用户在 WebUI 改完配置后立即刷新缓存，可以注册重载回调：
+如果插件将某些配置项（如正则表达式、HTTP 超时参数、外部客户端配置）缓存到了模块变量中，希望在 YAML 更新后立即刷新，可以注册重载回调：
 
 ```python
 def _on_yaml_reloaded(plugin_name: str):
@@ -92,19 +92,19 @@ def _on_yaml_reloaded(plugin_name: str):
         rebuild_local_cache()
 
 def main(bot, config):
-    # ✅ 正确：传入唯一 key，插件热重载时会自动覆盖旧回调，绝不累积重复触发
+    # 传入唯一 key，插件热重载时会自动覆盖旧回调，不会重复触发
     config.register_reload_callback(_on_yaml_reloaded, key="my_plugin_cache_refresh")
 ```
 
-<Callout type="error" title="避坑：register_reload_callback 不传 key 会导致回调反复叠加">
-插件代码热重载时 `main(bot, config)` 会重新执行，生成新的函数对象引用。如果不传 `key="..."`，每次重载都会向 `config._reload_callbacks` 追加一份新回调，导致改一次 YAML 触发 N 次刷屏甚至引发重复重载。**任何时候注册回调都必须传入唯一的 `key`！**
+<Callout type="error" title="注意：register_reload_callback 必须传入 key">
+插件代码热重载时 `main(bot, config)` 会重新执行并创建新的函数对象引用。如果不传 `key="..."`，每次重载都会向 `config._reload_callbacks` 追加一份新回调，导致修改一次 YAML 触发多次执行。注册回调时务必传入唯一 `key`。
 </Callout>
 
 ---
 
-## 5. 让配置在 WebUI Next / Android 更好看、更安全
+## 5. 编写规范的 `config.yaml`（自动适配 WebUI Next / Android）
 
-WebUI Next 和 Android 的「配置中心」会自动解析 `run/<插件名>/*.yaml` 的结构和注释。写好 `config.yaml` 就能免费获得高质量管理界面：
+WebUI Next 和 Android 的「配置中心」会自动解析 `run/<插件名>/*.yaml` 的层级结构和注释。按以下规范编写即可自动生成结构化表单：
 
 ```yaml
 # ==========================================
@@ -129,30 +129,30 @@ keywords:
 
 ### 编写 `config.yaml` 的 4 条规范
 
-1. **给顶层分组和关键字段写中文注释**：WebUI Next 配置中心右侧的进度目录（TOC）和卡片说明文字直接来源于 YAML 注释，写清含义能大幅降低小白配置门槛。
-2. **保持明确的数据类型**：布尔值写 `true`/`false`（不要写 `"true"`），数字写 `30`（不要写 `"30"`），列表初始化为 `[]`（不要写 `null`）。前端会根据初始类型自动渲染开关、数字输入框或列表编辑器，并进行保存前类型校验。
-3. **密钥字段统一命名**：API 密钥字段优先命名为 `api_key`、`token`、`secret`、`password`，并**始终默认留空 `""`**，严禁在默认配置里填入测试密钥。
-4. **热更新防冲突原则**：升级框架版本时，如果插件新增了配置项，代码读取时应使用 `.get("new_key", default_val)` 做兜底兼容，确保老用户的旧 `config.yaml` 也能无痛运行。
+1. **为顶层分组和关键字段补充中文注释**：WebUI Next 配置中心右侧目录（TOC）和卡片说明文字直接取自 YAML 注释，清晰的注释有助于日常维护和用户配置。
+2. **保持明确的数据类型**：布尔值写 `true`/`false`（不要写 `"true"`），数字写 `30`（不要写 `"30"`），列表初始化为 `[]`（不要写 `null`）。前端会根据初始类型自动渲染开关、数字输入框或列表编辑器，并在保存前执行类型校验。
+3. **统一密钥字段命名**：API 密钥字段优先命名为 `api_key`、`token`、`secret`、`password`，且**默认值始终留空 `""`**，不要在默认配置中写入测试密钥。
+4. **向后兼容新增配置项**：后续版本如果新增字段，代码读取时统一使用 `.get("new_key", default_val)` 兜底，保证老版本 `config.yaml` 仍可正常加载。
 
 ---
 
-## 6. 重要边界：运行期动态状态绝对不要写进 `run/*.yaml`
+## 6. 边界约定：不要把运行期动态状态写入 `run/*.yaml`
 
-很多新手（及 AI Agent）习惯把计数器、会话状态、用户签到表、功能开关直接写回 `run/<插件名>/state.yaml`。这是 **Eridanus 最常见的热重载风暴诱因**：
+如果把计数器、会话状态、用户签到表或高频开关写进 `run/<插件名>/*.yaml`，会频繁触发热重载：
 
-- 每次改写 `run/` 下的 `.yaml` 都会被 `YAMLManager` 捕获，进而通过回调通知 `PluginManager` 卸载并重载整个插件；
-- 高频状态写入会导致插件不断卸载、重连、丢消息。
+- `YAMLManager` 捕获到 `run/` 下 `.yaml` 变化后，会通过回调通知 `PluginManager` 卸载并重载整个插件；
+- 高频状态写入会导致插件反复卸载、重连甚至丢失消息。
 
-**正确持久化位置**：
+**推荐持久化位置**：
 
 | 数据类型 | 推荐存放位置 | 原因 |
 | :--- | :--- | :--- |
-| 人类编辑的配置参数 | `run/<插件名>/config.yaml` | 需要 WebUI 配置中心可视化编辑及注释保留 |
-| 轻量运行期开关 / JSON 状态 | `data/<插件名>/state.json`（或像 `run/core_reply/function_control.json` 一样使用 `.json`） | `YAMLManager` 只监听 `.yaml`/`.yml`，读写 `.json` 绝不触发插件热重载 |
-| 结构化数据、记录表、历史日志 | `data/dataBase/<插件名>.db`（SQLite WAL） | 并发安全、零重载副作用，还能自动在 WebUI「数据库管理」中可视化浏览 |
+| 人工维护的配置参数 | `run/<插件名>/config.yaml` | 接入 WebUI 配置中心可视化编辑，并保留注释 |
+| 轻量运行期开关 / JSON 状态 | `data/<插件名>/state.json`（或参考 `run/core_reply/function_control.json` 使用 `.json`） | `YAMLManager` 仅监听 `.yaml`/`.yml`，读写 `.json` 不会触发插件热重载 |
+| 结构化数据、记录表、历史日志 | `data/dataBase/<插件名>.db`（SQLite WAL） | 并发安全、无重载副作用，并自动出现在 WebUI「数据库管理」中 |
 
 ---
 
-## 下一课
+## 下一节
 
-配置管理清楚后，进入最容易出隐藏 Bug 的环节：[插件生命周期、热重载及 `plugin_cleanup`](/docs/framework/lifecycle)。
+了解配置系统后，下一节介绍插件的加载、热重载及资源释放机制：[插件生命周期、热重载及 `plugin_cleanup`](/docs/framework/lifecycle)。
