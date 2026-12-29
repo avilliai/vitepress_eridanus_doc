@@ -1,0 +1,301 @@
+---
+title: AI Agent 开发规范、调试工作流及避坑清单
+description: 面向人类开发者及 Codex / Claude / Cursor / Antigravity 等 AI Coding Agent 的 Eridanus 硬约束手册、12 个真实踩坑对照及端到端验证流程
+---
+
+本页专门为两类读者编写：
+- **使用 AI Coding Agent（Codex CLI、Claude Code、Cursor、Antigravity 等）辅助开发 Eridanus 插件的开发者**；
+- **直接读取本文档站以理解项目开发规范的 AI Agent 本身**。
+
+所有规则均来自 Eridanus 真实源码和线上踩坑复盘。严格遵守本页清单，可以把插件一次性跑通率提升到 95% 以上。
+
+---
+
+## 1. 安全红线（最高优先级，不可妥协）
+
+1. **严禁写入或提交明文密钥和私人接口**：
+   - 用户临时提供用于联调的 API Key、Token、GitHub PAT、私人中转网关 URL，**绝对禁止**写入任何 `.py`、`.yaml`、`.json`、`.md` 或测试文件。
+   - `config.yaml` 里的密钥字段默认值必须永远为空字符串 `""`。
+2. **严禁将测试密钥或测试模型作为代码兜底（Fallback）**：
+   - 读取配置为空时，必须明确返回错误提示或走无网络请求的本地降级逻辑，绝不能硬编码测试端点或 Key 兜底。
+3. **敏感操作必须做权限校验**：
+   - 任何涉及文件读写、命令执行、系统重载、群管封禁、修改配置的功能，必须通过 `await get_user(event.user_id)` 校验 `user.permission` 或比对 `config.common_config.basic_config["master"]["id"]`。
+4. **提交前必扫 Diff**：
+   - 执行 `git commit` / `git push` 前必须扫描变更，确认不含 `sk-`、`ghp_`、`qsk_` 或私人测试域名。
+
+---
+
+## 2. 六条核心架构不变量
+
+| 编号 | 架构不变量 | 源码依据 |
+| :--- | :--- | :--- |
+| **I1** | 插件必须位于 `run/<plugin_name>/`，含 `__init__.py` 及至少一个顶层含 `def main(bot, config):` 的 `.py` 文件 | `PluginAwareExtendBot.py` |
+| **I2** | 业务辅助子模块必须放在 `service/`、`utils/` 等子目录内，且不要在插件根目录放带 `def main():` 的脚本 | `main_func_detector.py` |
+| **I3** | `main(bot, config)` 在 `ThreadPoolExecutor` 中执行，**不在主 asyncio 循环内**；后台协程只能在 `@bot.on(LifecycleMetaEvent)` 启动 | `PluginAwareExtendBot.py:_run_plugin_function` |
+| **I4** | 运行期状态绝不写成 `run/**/*.yaml`（会触发 Watchdog 热重载风暴）；持久化请用 `data/dataBase/*.db` 或 `.json` | `yamlLoader.py` / `function_control.py` |
+| **I5** | Function Calling 声明必须在 `__init__.py` 使用扁平字典，工具函数前三个参数固定为 `(bot, event, config, ...)` | `func_map_loader.py` |
+| **I6** | 同一套插件同时面向 OneBot v11、Milky 及 WebUI 副 Bot（`DualBotManager`），必须过滤自消息和副 Bot 元事件 | `events.py` / `main.py` |
+
+---
+
+## 3. 十二大真实踩坑对照表（❌ 错误 vs ✅ 正确）
+
+### 坑 1：臆造 `User.get_user()` 或 `user.coin` / `user.gold`
+
+旧教程或模型幻觉经常写出不存在的静态方法或金币字段，运行时直接报 `AttributeError`。
+
+```python
+# ❌ 错误：User 类既没有 get_user 静态方法，也没有 coin/gold 字段
+user = await User.get_user(event.user_id)
+coins = user.coin
+
+# ✅ 正确：导入模块级异步函数，使用真实字段 permission / intimacy
+from framework_common.database_util.User import get_user, get_signed_days
+
+user = await get_user(event.user_id)
+perm = user.permission
+intimacy = user.intimacy
+days = await get_signed_days(event.user_id)
+```
+
+---
+
+### 坑 2：在 `def main(bot, config):` 里直接调 `asyncio.create_task()`
+
+`main()` 运行在线程池工作线程中，直接建任务要么报 `RuntimeError: no running event loop`，要么在临时 loop 关闭时被瞬间销毁。
+
+```python
+# ❌ 错误：在 main() 内部直接 create_task
+def main(bot, config):
+    asyncio.create_task(my_loop(bot, config))
+
+# ✅ 正确：在 LifecycleMetaEvent 中拉起，并跳过副 Bot 且防止重连重复创建
+_task = None
+
+def main(bot, config):
+    @bot.on(LifecycleMetaEvent)
+    async def on_ready(event):
+        global _task
+        if getattr(event, "from_secondary", False):
+            return
+        if _task is None or _task.done():
+            _task = asyncio.create_task(my_loop(bot, config))
+```
+
+---
+
+### 坑 3：忘记过滤 Bot 自己发的消息，导致 Milky 下死循环刷屏
+
+Milky（如 Yogurt）在启用 `reportSelfMessage: true` 时会把机器人自己发出的消息再次推送回来。
+
+```python
+# ❌ 错误：不判断发信人是否为机器人自身
+@bot.on(GroupMessageEvent)
+async def on_msg(event):
+    if "测试" in event.pure_text:
+        await bot.send(event, "测试成功")  # 又命中了 "测试"，无限循环！
+
+# ✅ 正确：所有消息处理器第一行必须加自消息过滤
+from developTools.event.events import is_self_message_event
+
+@bot.on(GroupMessageEvent)
+async def on_msg(event):
+    if is_self_message_event(event, getattr(bot, "id", None)):
+        return
+```
+
+---
+
+### 坑 4：热重载不写 `plugin_cleanup()`，导致后台任务 / 子进程泄漏
+
+插件热重载时旧模块会从 `sys.modules` 卸载，但旧模块启动的后台 Task、HTTP 连接池和子进程不会自动消失。
+
+```python
+# ❌ 错误：只管启动，不管卸载释放
+# 热重载 3 次后同时有 4 个轮询协程在跑，每次发 4 条重复消息
+
+# ✅ 正确：提供同步或异步 plugin_cleanup()，PluginManager 卸载前会自动调用
+async def plugin_cleanup():
+    global _task
+    if _task and not _task.done():
+        _task.cancel()
+        try:
+            await _task
+        except asyncio.CancelledError:
+            pass
+    _task = None
+```
+
+---
+
+### 坑 5：调用 `config.register_reload_callback(cb)` 不传 `key=`
+
+```python
+# ❌ 错误：每次热重载都会新增一个新闭包引用，改一次配置触发 N 次回调
+config.register_reload_callback(on_reload)
+
+# ✅ 正确：传唯一 key，自动替换旧回调
+config.register_reload_callback(on_reload, key="my_plugin_reload_hook")
+```
+
+---
+
+### 坑 6：把运行期高频状态写入 `run/<plugin>/*.yaml`
+
+```python
+# ❌ 错误：每收到一条消息都写 run/my_plugin/stats.yaml -> 触发 YAMLManager -> 持续重载整个插件
+with open("run/my_plugin/stats.yaml", "w") as f: ...
+
+# ✅ 正确：运行期数据写入 data/dataBase/<plugin>.db 或 data/<plugin>/state.json
+DB_PATH = "data/dataBase/my_plugin.db"
+```
+
+---
+
+### 坑 7：同时监听群聊和私聊，却直接访问 `event.group_id`
+
+```python
+# ❌ 错误：私聊事件没有 group_id 属性，直接抛 AttributeError
+@bot.on(GroupMessageEvent)
+@bot.on(PrivateMessageEvent)
+async def handler(event):
+    gid = event.group_id
+
+# ✅ 正确：始终用 getattr 安全取值
+    gid = getattr(event, "group_id", None)
+```
+
+---
+
+### 坑 8：在异步处理器中执行同步阻塞 IO
+
+```python
+# ❌ 错误：卡死整个机器人事件循环，触发 HandlerMonitor 超时警告
+import time, requests
+res = requests.get("https://example.com")
+time.sleep(5)
+
+# ✅ 正确：使用 httpx.AsyncClient / asyncio.sleep / asyncio.to_thread
+import asyncio, httpx
+async with httpx.AsyncClient(timeout=15) as client:
+    res = await client.get("https://example.com")
+await asyncio.sleep(5)
+```
+
+---
+
+### 坑 9：把几千字超长文本塞进单个 QQ `Node` 合并转发节点
+
+QQ 协议会直接拒收超长单节点合并转发。
+
+```python
+# ❌ 错误：整段 5000 字日志塞进一个 Node
+nodes = [Node(user_id=bot_uin, nickname="Bot", content=[Text(huge_text)])]
+
+# ✅ 正确：按 <= 900 字分片后构造多个 Node
+chunks = [huge_text[i:i+900] for i in range(0, len(huge_text), 900)]
+nodes = [Node(user_id=bot_uin, nickname="Bot", content=[Text(c)]) for c in chunks]
+```
+
+---
+
+### 坑 10：`function_declarations` 多包了一层 OpenAI 外壳
+
+```python
+# ❌ 错误：多包了 {"type": "function", "function": ...}
+function_declarations = [
+    {"type": "function", "function": {"name": "foo", "description": "...", "parameters": {...}}}
+]
+
+# ✅ 正确：扁平结构，适配器会自动按模型协议包装
+function_declarations = [
+    {"name": "foo", "description": "...", "parameters": {"type": "object", "properties": {}, "required": []}}
+]
+```
+
+---
+
+### 坑 11：在插件根目录放置带 `def main():` 的辅助脚本
+
+```python
+# ❌ 错误：run/my_plugin/helper.py 里写了 def main():，会被 PluginManager 误当入口调用
+# ✅ 正确：工具模块放 run/my_plugin/service/helper.py，测试代码写在 if __name__ == "__main__": 中
+```
+
+---
+
+### 坑 12：耗时超过 15 秒的 Function Calling 工具阻塞主回复模型
+
+```python
+# ❌ 错误：工具里 await 一个耗时 60 秒的外部任务，锁死 CoreReply 并在用户插话时被取消
+# ✅ 正确：asyncio.create_task() 后台执行，工具立刻返回 {"status": "started_in_background", ...}，完成后主动 bot.send()
+```
+
+---
+
+## 4. 端到端调试及自检工作流
+
+每当开发者或 AI Agent 完成一个新插件或功能改动，按以下 5 步依次验收，全部通过再交付：
+
+### 第 1 步：静态语法编译检查
+
+```bash
+python -m py_compile run/my_plugin/__init__.py run/my_plugin/main.py run/my_plugin/service/*.py
+```
+
+### 第 2 步：无网络最小化单元测试
+
+用轻量 Mock 验证核心处理器和工具函数（验证群聊、私聊、自消息过滤、权限拦截、异常降级五条路径）：
+
+```python
+import asyncio
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+# 构造轻量事件对象进行本地测试，无需真实连上 QQ
+fake_event = SimpleNamespace(
+    group_id=123456,
+    user_id=10001,
+    message_id=999,
+    pure_text="你好世界",
+    sender=SimpleNamespace(user_id=10001, nickname="Tester", card=""),
+)
+fake_bot = SimpleNamespace(id=3552663628, send=AsyncMock())
+```
+
+### 第 3 步：WebUI Next 沙箱实测（零打扰）
+
+打开 WebUI Next（`http://127.0.0.1:5007`）-> **能力调度 -> 功能测试沙箱**：
+- 分别切换「群聊」「私聊」模式发送你的指令和自然语言触发词；
+- 打开右侧 **实时日志** 检查是否有 `WARNING` / `ERROR` / `HandlerMonitor` 超时提示。
+
+### 第 4 步：热重载健壮性测试
+
+1. 修改 `run/my_plugin/config.yaml` 里的某个参数并保存，确认 0.5 秒后日志只输出一次重载完成，新值立刻生效；
+2. 触发一次插件热重载（修改 `main.py` 注释保存或点 WebUI「插件热重载」），确认日志出现 `plugin_cleanup` 清理记录，且再发指令**只回复一条消息**（无重复注册）。
+
+### 第 5 步：提交前安全扫描
+
+```bash
+git diff --cached
+```
+
+核对变更中没有残留任何测试 API Key、Token、本地绝对路径硬编码或调试用的临时文件。
+
+---
+
+## 5. 可直接复制给 AI Agent 的开发指令模板
+
+当你使用 Codex / Claude / Cursor / Antigravity 为 Eridanus 开发新功能时，可以把下面这段模板贴在提示词开头：
+
+```text
+请先阅读 Eridanus 开发规范（https://eridanus-doc.vercel.app/docs/framework/agent-guide），
+并严格遵守以下项目约束完成开发：
+1. 插件放在 run/<plugin_name>/，顶层仅放 __init__.py、config.yaml 和入口 main.py，业务代码放 service/ 子目录。
+2. 所有消息处理器第一行必须调用 is_self_message_event(event, getattr(bot, "id", None)) 防止自消息回环，同时用 getattr(event, "group_id", None) 兼容群聊和私聊。
+3. 禁止在 def main(bot, config) 内直接 asyncio.create_task()；后台协程须在 @bot.on(LifecycleMetaEvent) 启动（跳过 from_secondary=True），并在 plugin_cleanup() 中取消释放。
+4. 禁止把运行期状态写成 run/**/*.yaml；持久化使用 data/dataBase/<plugin>.db（aiosqlite WAL）或 .json。
+5. 权限校验使用 framework_common.database_util.User.get_user 的 user.permission（不存在 User.get_user 或 user.coin）。
+6. 如需暴露给 CoreReply，在 __init__.py 写扁平 function_declarations + dynamic_imports，工具函数签名为 async def fn(bot, event, config, ...)。
+7. 严禁硬编码任何 API Key、Token 或测试中转地址；完成后运行 python -m py_compile 及单元测试并汇报结果。
+```

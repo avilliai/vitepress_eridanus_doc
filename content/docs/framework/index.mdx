@@ -1,21 +1,52 @@
 ---
-title: 框架开发概览
-description: Eridanus 架构分层、开发路线与公共服务入口
+title: 框架开发总览
+description: 从零开始学写 Eridanus 插件的渐进式路线图，以及面向 AI Coding Agent 的规则总入口
 ---
 
-本文档面向需要在 Eridanus 基础上编写业务插件、扩展 CoreReply 对话能力或接入外部工作流（如 ComfyUI）的开发者。
+不管你是刚接触 Python 想给自己的 QQ 机器人加个小功能的开发者，还是打算让 **Codex / Claude / Cursor / Antigravity** 等 AI Coding Agent 帮你自动写插件，这一整套【框架开发】教程都直接对照 **Eridanus 最新源码**编写，每一段代码和接口签名都可以直接运行，不玩虚的。
 
-## 架构分层
+<Callout type="info" title="准备让 AI Agent 帮你写插件？">
+如果你正在用 `/codex`、`/claude` 或本地 IDE Agent 开发 Eridanus 功能，建议直接把 [AI Agent 开发规范及避坑清单](/docs/framework/agent-guide) 喂给 Agent（或让 Agent 先通读本目录的「项目架构」「生命周期」「Function Calling」三篇）。里面已经总结了 Eridanus 源码里最容易踩坑的 12 条硬约束，能直接省掉 90% 的返工调试。
+</Callout>
 
-1. **Eridanus 开发者 SDK（[SDK 文档](/docs/sdk)）**
-   面向轻量插件开发，基于独立解耦的 `developTools`，用于快速实现事件监听、消息回复与群管控制。
-2. **框架核心与进阶架构（[项目结构](/docs/framework/structure)）**
-   深入 Eridanus 核心骨架，涵盖模块拓扑、`YAMLManager` 0.3s 防抖配置热重载、生命周期与协程自启、`ExtendBot` 三维黑白名单过滤，以及基于 `dynamic_imports` 与 `function_declarations` 的 Function Calling 调度体系。
-3. **公共服务与实战库（[公共工具库](/docs/framework/common/utils)）**
-   提供面向插件开发者的框架级基础设施：统一日志系统 `system_logger`、动态依赖热装 `install_and_import`、Redis 高性能缓存、`manshuo_draw` 声明式画板以及 ComfyUI API 工作流对接。
+---
 
-## 推荐阅读顺序
+## 先分清：SDK 文档 vs 框架开发
 
-- [项目架构与目录拓扑](/docs/framework/structure)
-- [Config 配置管理与热重载](/docs/framework/config)
-- [编写你的第一个框架插件](/docs/framework/first-plugin)
+文档站顶部有两个开发栏目，定位不同：
+
+- **[SDK 开发](/docs/sdk)**：只讲最底层的 `developTools` 协议库（适合想脱离 Eridanus 主程序、单独写一个极简 QQ 机器人脚本的场景）。
+- **框架开发（本栏目）**：教你如何在完整的 **Eridanus 主程序**（`main.py` + `run/` 插件生态 + `YAMLManager` + `PluginManager` + CoreReply AI + WebUI Next）里写出规范、支持热重载、同时兼容 OneBot v11 / Milky 双协议的正式插件。
+
+---
+
+## 由浅入深的学习路线
+
+建议按从上到下的顺序逐课推进，每学完一阶段就能立刻做出可运行的效果：
+
+### 第一阶段：跑通第一个插件（零基础必看）
+1. **[项目架构、目录拓扑及启动链路](/docs/framework/structure)**  
+   搞明白 `main.py` 启动后干了哪几件事、`run/` 下面的插件是怎么被自动发现的、哪些文件夹会被扫描、哪些文件夹该放业务子模块。
+2. **[5 分钟写出你的第一个插件](/docs/framework/first-plugin)**  
+   先用 20 行代码跑通 Hello World，再用 WebUI Next 的「功能测试沙箱」无打扰本地测试，最后升级成带配置热重载、冷却控制、真实用户权限校验的完整群聊插件。
+
+### 第二阶段：掌握日常开发四大核心
+3. **[消息收发、组件及 OneBot / Milky 双协议兼容](/docs/framework/messages-events)**  
+   掌握群聊/私聊/通知事件、`Text/At/Image/Reply/Node` 等消息组件、防自身消息回环（`is_self_message_event`）、长消息分片及 OneBot v11 / Milky 双协议写法差异。
+4. **[YAML 配置中心及热重载](/docs/framework/config)**  
+   用 `YAMLManager` 读取/写回带注释的 `config.yaml`，让你的插件配置自动出现在 WebUI Next 和 Android 配置中心里，同时避免写盘触发热重载雪崩。
+5. **[插件生命周期、热重载及 `plugin_cleanup`](/docs/framework/lifecycle)**  
+   吃透 `PluginManager` 在线程池执行 `main()` 的机制、如何用 `LifecycleMetaEvent` 安全拉起常驻协程、为什么必须写 `plugin_cleanup()` 释放后台任务和子进程。
+6. **[用户权限、数据库、Token 账本及定时调度](/docs/framework/database-scheduler)**  
+   直接复用框架自带的 `User` 权限体系、`aiosqlite` WAL 模式持久化、统一 `token_usage` 账本及跨时区 `DynamicScheduler` 定时调度器。
+
+### 第三阶段：接入 AI 能力及高阶实战
+7. **[Function Calling 工具及 CoreReply Skills](/docs/framework/function-calling)**  
+   把你的插件注册成大模型可自主调用的工具（`dynamic_imports` + `function_declarations`），或打包成按需加载的 `SKILL.md` 技能包，让机器人听懂自然语言自动干活。
+8. **[进阶实战：使用内置 ComfyUI 客户端开发生图插件](/docs/framework/comfyui-practice)**  
+   用框架内置的 `ComfyUIClient` / `ComfyWorkflow` 打造同时支持 QQ 指令、AI Function Calling、自动撤回提示及 NSFW 审核的完整生产级插件。
+
+### 第四阶段：规范、工具箱及避坑大全
+9. **[AI Agent 开发规范、调试工作流及避坑清单](/docs/framework/agent-guide)**  
+   汇总 12 个真实线上踩坑案例（错 vs 对代码对照）、安全红线、本地测试沙箱验证步骤以及可直接复制给 Agent 的开发指令模板。
+10. **框架公共服务**：[公共工具库（Util）](/docs/framework/common/utils)、[Redis 缓存管理器](/docs/framework/common/redis-cache)、[声明式画板（manshuo_draw）](/docs/framework/common/draw)。

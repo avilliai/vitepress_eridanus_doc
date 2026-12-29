@@ -1,65 +1,115 @@
 ---
-title: 项目目录结构
-description: 了解 Eridanus 的分层架构、核心目录职责与启动加载流程
+title: 项目架构、目录拓扑及启动链路
+description: 结合最新源码梳理 Eridanus 的分层架构、OneBot/Milky 双协议入口以及插件扫描机制
 ---
 
-Eridanus 采用模块化、插件化的分层工程架构，整体分为底层协议与 SDK 驱动（`developTools`）、框架级公共服务（`framework_common`）、业务插件生态（`run`）、运行期数据（`data`）以及网页交互层（`web`）。
+动手写代码之前，花 3 分钟看懂 Eridanus 整个项目的骨架，后面查源码、放文件、排报错都会事半功倍。
 
-## 核心目录树
+---
+
+## 1. 核心目录拓扑（对照当前源码）
 
 ```text
 Eridanus/
-├── main.py                  # 框架主入口：初始化配置、双 Bot 路由、插件动态扫描与主循环
-├── developTools/            # 框架 SDK 核心层 (轻量独立 OneBot v11 驱动库)
-│   ├── adapters/            # 协议适配器 (WebSocketBot, HttpBot, TelegramBot)
-│   ├── event/               # 事件体系 (EventBase, EventBus, EventFactory, 强类型模型)
-│   ├── interface/           # 发送消息接口实现 (websocket_sendMes, http_sendMes)
-│   ├── message/             # 消息链与组件 (MessageChain, MessageComponent, CQ码解析)
-│   └── utils/               # SDK 内部日志与工具函数
+├── main.py                        # 框架主入口：初始化配置、主/副 Bot、WebUI、插件管理器及主事件循环
+├── developTools/                  # 底层协议驱动 SDK（支持 OneBot v11 + Milky + Telegram）
+│   ├── adapters/
+│   │   ├── protocol_utils.py      # 统一协议配置解析及 create_primary_bot(config) 工厂
+│   │   ├── websocket_adapter.py   # OneBot v11 WebSocket/HTTP 适配器 (WebSocketBot)
+│   │   ├── milky_adapter.py       # Milky 协议适配器 (MilkyAdapter，自动互转消息段)
+│   │   ├── http_adapter.py        # OneBot HTTP 适配器
+│   │   └── telegram_adapter.py    # Telegram 桥接适配器
+│   ├── event/
+│   │   ├── base.py / bus.py       # 事件基类及异步 EventBus
+│   │   ├── events.py              # 强类型事件模型 (GroupMessageEvent/PrivateMessageEvent/...) + is_self_message_event
+│   │   └── eventFactory.py        # 协议载荷 -> 强类型事件工厂
+│   └── message/
+│       ├── message_chain.py       # MessageChain 容器
+│       └── message_components.py  # Text, At, Image, Face, Mface, Record, Video, File, Reply, Node, Poke...
 │
-├── framework_common/        # 框架级通用服务与底层工具库 (面向插件开发者)
-│   ├── framework_util/      # 核心运行基座
-│   │   ├── yamlLoader.py    # YAMLManager 动态配置加载器与 Watchdog 防抖热重载
-│   │   ├── websocket_fix.py # ExtendBot 核心：黑白名单拦截、权限过滤与消息分发
-│   │   ├── DualBotManager.py# 双 Bot 管理器：主 Bot 与内部副 Bot 消息路由协调
-│   │   └── PluginAwareExtendBot.py # 插件管理器 PluginManager 与内存感知加载策略
-│   ├── database_util/       # 数据库与缓存
-│   │   ├── User.py          # SQLite 用户表模型与资产操作
-│   │   ├── Group.py         # 群组配置与黑白名单表
-│   │   └── RedisCacheManager.py # Redis 键值与对象缓存管理器
-│   ├── manshuo_draw/        # 模块化渲染画板 (图层、文本、头像与长图生成引擎)
-│   ├── schedule_service/    # 跨时区动态调度引擎核心
-│   ├── ToolKits/            # 系统、网络、图像、文本通用工具箱
-│   └── utils/               # 系统统一日志 (system_logger)、依赖热装 (install_and_import) 等
+├── framework_common/              # 框架公共基座（插件开发直接复用这一层）
+│   ├── framework_util/
+│   │   ├── yamlLoader.py          # YAMLManager：全量 YAML 树、0.5s 防抖 + Blake2b 指纹热重载、保留注释写盘
+│   │   ├── websocket_fix.py       # ExtendBot：黑白名单拦截 (censor_group/censor_user)、Lagrange 兼容、delay_recall
+│   │   ├── PluginAwareExtendBot.py# PluginManager：插件扫描、热重载、失败自动回滚、plugin_cleanup 卸载钩子
+│   │   ├── main_func_detector.py  # 顶层 .py 文件 main(bot, config) 探测器
+│   │   ├── DualBotManager.py      # 主 Bot (QQ) 和副 Bot (WebUI/Android/Live2D) 路由桥接
+│   │   ├── func_map_loader.py     # 自动扫描 run/*/__init__.py 聚合 Function Calling 工具表
+│   │   └── function_control.py    # 工具及 Skill 启用开关（持久化在 run/core_reply/function_control.json）
+│   ├── database_util/
+│   │   ├── User.py                # 异步用户模型及权限/签到/画像 CRUD（SQLite + Redis 缓存）
+│   │   ├── Group.py               # 群组配置表
+│   │   ├── token_usage.py         # 统一 LLM Token 统计账本（API 优先 + 本地 BPE 估算）
+│   │   └── RedisCacheManager.py   # 多 DB Redis 缓存封装（无 Redis 自动安全降级）
+│   ├── schedule_service/
+│   │   ├── scheduler_engine.py    # DynamicScheduler 跨时区持久化动态定时调度器
+│   │   └── timezone_helper.py     # 城市名 -> 时区及夏令时换算
+│   ├── manshuo_draw/              # 声明式长图/卡片渲染引擎
+│   ├── ToolKits/                  # Util 单例门面（network / image / file / text）
+│   └── utils/                     # system_logger、install_and_import、GCTool、MemoryMonitor 等
 │
-├── run/                     # 插件与业务功能生态目录 (每个子文件夹为一个独立插件)
-│   ├── common_config/       # 框架核心配置 (basic_config.yaml, black_and_white_list.yaml)
-│   ├── basic_plugin/        # 基础系统功能 (天气、搜图、每日天文、运势、系统指令)
-│   ├── system_plugin/       # 用户资产体系 (个人信息、金币签到、权限授权、戳一戳反击)
-│   ├── core_reply/          # 新版人格对话中枢 (CoreReply、工具调用分发)
-│   ├── ai_generated_art/    # AI 绘图与生成工坊 (SD、NAI、Qwen、Suno、Sightengine)
-│   ├── acg_infromation/     # ACG 资讯与二次元功能 (Bangumi、Galgame、Steam、雀魂)
-│   ├── anime_game_service/  # 游戏助手 (米游社全家桶、森空岛明日方舟、绝区零、Epic)
-│   ├── group_fun/           # 群娱乐互动 (娶群友、表情制作、轮盘赌、井字棋、戒鹿)
-│   ├── resource_collector/  # 资源收集器 (ASMR、Z-Library、JMComic、Iwara、TG贴纸)
-│   ├── streaming_media/     # 流媒体与解析 (B站动态监听、YouTube/短视频解析、网易云)
-│   └── scheduled_tasks/     # 跨时区定时提醒与订阅管理
+├── run/                           # 业务插件生态目录（每个子文件夹就是一个独立插件）
+│   ├── common_config/             # 全局配置：basic_config.yaml、censor_group.yaml、censor_user.yaml
+│   ├── core_reply/                # 新版 AI 对话中枢（CoreReply、RAG、记忆槽位、SkillLoader）
+│   ├── cli_bridge/                # Codex / Claude CLI 交互终端助手 v2（现代插件标杆参考）
+│   ├── scheduled_tasks/           # 动态定时任务及自然语言提醒插件
+│   ├── basic_plugin/              # 天气、搜图、占卜、系统状态等基础功能
+│   ├── system_plugin/             # 个人信息、签到、权限管理、Mface 表情记录
+│   ├── comfyui_api/               # 内置 ComfyUI API 客户端 (ComfyUIClient / ComfyWorkflow)
+│   └── ...                        # 其他业务插件（ai_generated_art, streaming_media, qq_zone 等）
 │
-├── data/                    # 运行时动态数据持久化仓库 (已做 .gitignore 隔离)
-│   ├── db/                  # SQLite 数据库文件 (用户数据、历史记录、发言统计)
-│   ├── pictures/            # 图片缓存、表情包模板库、本子暂存路径
-│   ├── voice/               # TTS 合成音频缓存与切片
-│   └── system/              # 角色预设与系统 Prompt (如 chara/yucca.txt)
-│
-└── web/                     # WebUI 控制台后台服务与静态前端资源
+├── skills/                        # CoreReply 动态加载的官方 Skill 风格技能包（每包一个 SKILL.md）
+├── data/                          # 运行时持久化数据（数据库 data/dataBase/*.db、缓存图片、语音、人设卡）
+│                                  # ⚠️ 严禁把运行期数据库/缓存写进 run/ 目录！
+└── web/                           # WebUI Next 后端（server_new.py、webui_v2_api.py）及内置前端 dist/
 ```
 
-## 插件加载流程
+---
 
-在 `main.py` 启动阶段，框架按以下顺序完成初始化：
+## 2. `main.py` 启动时的真实执行顺序
 
-1. **实例化配置管理器**：`config = YAMLManager("run")` 自动遍历 `run/` 下所有目录的 `config.yaml` 并建立树形访问结构。
-2. **构建增强型机器人**：初始化 `bot1 = ExtendBot(...)`，加载黑白名单和事件耗时监控。
-3. **拉起内部副 Bot**：如果开启了 WebUI，拉起内部副 Bot 并通过 `DualBotManager` 将虚拟会话与物理群聊对齐。
-4. **插件装载与依赖注入**：`PluginManager` 遍历 `run/` 下的所有子包，寻找包含 `main(bot, config)` 签名的入口文件并执行依赖注入。
-5. **广播生命周期事件**：通过 `LifecycleMetaEvent` 通知各插件初始化常驻协程和定时巡检任务。
+当你执行 `python main.py` 时，框架会严格按以下顺序把整个系统拉起来：
+
+```text
+1. YAMLManager("run")
+   ├─ 先执行 config_migrations.migrate_plugin_configs() 做老版本配置平滑迁移
+   └─ 并行读取 run/ 及各插件目录下的全部 .yaml/.yml，启动 Watchdog 监听（0.5s 防抖 + Blake2b 指纹）
+
+2. create_primary_bot(config)
+   ├─ 根据 basic_config.yaml 中的 protocol.type 创建主 Bot：
+   │   • onebot_v11 -> ExtendBot（支持正向/反向 WS 及 HTTP，带黑白名单和慢回调监控）
+   │   • milky      -> MilkyAdapter（通过 WS/Webhook + HTTP 接入 Yogurt/Nadir 等 Milky 协议端）
+   └─ 若开启 webui.enable，额外在守护线程启动 WebUI Next (5007) 并创建内部副 Bot (bot2, is_secondary=True)
+
+3. PluginManager(bot1, config, plugins_dir="run").start()
+   ├─ 按策略（batch_loading / memory_aware / all_at_once）加载 run/ 下所有带 __init__.py 的插件包
+   ├─ 扫描每个插件目录【第一层】.py 文件里的 callable main(bot, config) 并执行注册事件处理器
+   └─ 启动插件 .py 文件热重载监听（1.2s 尾部防抖 + Blake2b 内容指纹）
+
+4. DualBotManager(bot1, bot2) 启动双通道事件循环
+   ├─ 副 Bot 收到的 WebUI 主人对话 / Android / Live2D / 沙箱事件自动转发给主 Bot 的全部插件
+   └─ 主 Bot 和协议端握手成功后，广播 LifecycleMetaEvent，各插件在此拉起后台常驻协程
+```
+
+---
+
+## 3. 新手 & Agent 必须牢记的目录放置规则
+
+一个标准插件位于 `run/<你的插件名>/`，内部目录请严格按这个分工放：
+
+```text
+run/my_plugin/
+├── __init__.py       # 必填！可声明 plugin_description / dynamic_imports / function_declarations
+├── main.py           # 顶层入口文件：放 def main(bot, config): 及 plugin_cleanup()
+├── config.yaml       # 插件配置：YAMLManager 自动挂在 config.my_plugin.config，WebUI 自动可视化
+└── service/          # ⭐ 强烈推荐把纯业务代码、HTTP 客户端、数据库封装放在 service/ 子包里！
+    ├── __init__.py
+    └── worker.py
+```
+
+<Callout type="warn" title="为什么业务代码要放进 service/ 子包？">
+源码 `PluginAwareExtendBot.py`（第 1121 行）及 `main_func_detector.py` 明确规定：
+1. 插件加载器只会扫描 `run/<插件名>/` **第一层** `.py` 文件里的 `main()` 作为插件入口；
+2. 子目录 `service`、`services`、`clients`、`utils`、`lib`、`libs`、`config`、`configs` 会被跳过，避免把工具脚本里的 `def main():` 误当成插件入口执行！
+3. **运行期产生的数据文件**（`.db`、`.json`、图片缓存、临时文件）一律写到项目根目录的 `data/` 下，绝对不要往 `run/<插件名>/` 里动态写 `.yaml` 或 `.py`，否则会反复触发热重载！
+</Callout>

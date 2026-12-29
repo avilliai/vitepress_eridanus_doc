@@ -1,126 +1,247 @@
 ---
-title: ComfyUI 接入实战
-description: 将 ComfyUI 节点工作流导出为 API 格式并通过 Eridanus 插件动态注入参数与生图回传
+title: 进阶实战：使用内置 ComfyUI 客户端开发生图插件
+description: 复用框架内置 ComfyUIClient / ComfyWorkflow，实现带代理支持、延迟撤回、NSFW 审核及 AI Function Calling 的完整生图插件
 ---
 
-ComfyUI 支持通过 API 格式的工作流 JSON 驱动任意节点组合（如 ControlNet、FLUX、LoRA 叠加等）。本节介绍如何将 ComfyUI 节点图导出为 API 文件，并在 Eridanus 插件中动态注入参数并回传生成结果。
+前面几课我们逐个拆解了插件结构、消息收发、YAML 配置、生命周期及 Function Calling。这一课通过一个真实项目里可以直接跑起来的 **ComfyUI 生图插件**，把所有知识点串成一条完整的生产级链路。
 
-## 核心接入流程
+> Eridanus 已经在 `run/comfyui_api/comfy_api/` 中内置了完善的异步客户端 `ComfyUIClient`（支持 HTTP + WebSocket 进度监听、Token 鉴权、代理转发、重试下载）以及流式工作流参数替换器 `ComfyWorkflow`，**完全不需要从零手写 HTTP 轮询**！
 
-1. **导出 API 工作流**：在 ComfyUI 界面将节点图导出为纯 JSON API 描述文件。
-2. **参数变量化**：将提示词、随机种子、长宽尺寸转换为 Python 可动态注入的字段。
-3. **接口调用与回传**：通过 HTTP 提交任务并轮询历史记录，获取生成图片后回传群聊。
+---
 
-## 第一步：导出 API 工作流
+## 1. 第一步：在 ComfyUI 导出 API 格式工作流
 
-在 ComfyUI 网页界面中：
+1. 打开 ComfyUI 网页端设置面板，开启 **Enable Dev mode Options（启用开发者模式选项）**；
+2. 点击控制面板出现的 **Save (API Format)** 按钮，将节点图保存为 JSON 文件（例如放到 `run/my_comfy/service/simple_t2i.json`）；
+3. 用编辑器打开导出的 JSON，记下需要动态修改的三个节点 ID：
+   - **正向提示词节点**（如 `CLIPTextEncode`，节点 ID `"6"`，输入键 `"text"`）；
+   - **采样器节点**（如 `KSampler`，节点 ID `"3"`，输入键 `"seed"` — **每次生成必须注入新的随机种子**，否则 ComfyUI 会命中缓存而不重新出图）；
+   - **输出图片节点**（如 `SaveImage`，节点 ID `"9"`）。
 
-1. 打开设置面板，开启 **Enable Dev mode Options（启用开发者模式选项）**。
-2. 控制面板会出现 **Save (API Format)（保存为 API 格式）** 按钮。
-3. 点击导出，得到节点字典结构的 `.json` 文件。
+---
 
-示例节点片段如下：
+## 2. 第二步：规划生产级插件目录结构
 
-```json
-{
-  "3": {
-    "inputs": {
-      "seed": 156680208700286,
-      "steps": 20,
-      "cfg": 8,
-      "sampler_name": "euler",
-      "scheduler": "normal",
-      "denoise": 1,
-      "model": ["4", 0],
-      "positive": ["6", 0],
-      "negative": ["7", 0],
-      "latent_image": ["5", 0]
-    },
-    "class_type": "KSampler"
-  },
-  "6": {
-    "inputs": {
-      "text": "1girl, solo, anime, masterpiece, best quality",
-      "clip": ["4", 1]
-    },
-    "class_type": "CLIPTextEncode"
-  }
-}
+遵守 Eridanus 目录分层规范（入口放顶层，业务封装放 `service/`，工作流模板随插件走，配置走 `config.yaml`）：
+
+```text
+run/my_comfy/
+├── __init__.py               # 导出 plugin_description / dynamic_imports / function_declarations
+├── config.yaml               # 服务器列表、工作流路径、默认参数（自动接入 WebUI 配置中心）
+├── main.py                   # QQ 指令触发入口（#画图 xxx）
+└── service/
+    ├── generator.py          # 核心异步生图逻辑（同时供指令和 Function Calling 复用）
+    └── simple_t2i.json       # ComfyUI 导出的 API 工作流模板
 ```
 
-## 第二步：动态注入生图参数
+---
 
-在 Python 插件中读取该 JSON 模板并修改目标节点的 `inputs`：
+## 3. 第三步：编写 `config.yaml`
+
+```yaml
+# 是否启用 ComfyUI 生图插件
+enable: true
+
+# ComfyUI 服务器地址列表（支持多节点自动轮询；若需要鉴权可写 "token@http://host:8188"）
+servers:
+  - "http://127.0.0.1:8188"
+
+# 导出的 API 工作流 JSON 路径
+workflow_path: "run/my_comfy/service/simple_t2i.json"
+
+# 提示词 / 种子 / 输出节点 ID（按你的实际工作流 JSON 修改）
+nodes:
+  prompt_node_id: "6"
+  seed_node_id: "3"
+  output_node_id: "9"
+
+# 触发命令前缀
+command_prefix: "#cui "
+```
+
+---
+
+## 4. 第四步：封装核心生图服务（`service/generator.py`）
+
+下面的代码直接复用框架源码中的 `ComfyUIClient`、`ComfyWorkflow`、`delay_recall` 及 NSFW 审核策略（对照 `run/comfyui_api/example_t2i_workflow.py` 编写，并补齐了私聊兼容和异常兜底）：
 
 ```python
-import json
+# -*- coding: utf-8 -*-
+import base64
+import os
 import random
-import httpx
-import websockets
+from typing import Optional
 
-def build_workflow(prompt_text: str, negative_text: str, width: int = 832, height: int = 1216):
-    with open("data/comfyui_templates/sdxl_workflow_api.json", "r", encoding="utf-8") as f:
-        workflow = json.load(f)
-        
-    # 动态注入正面提示词（节点 6）
-    workflow["6"]["inputs"]["text"] = prompt_text
-    # 动态注入负面提示词（节点 7）
-    workflow["7"]["inputs"]["text"] = negative_text
-    # 动态随机种子（节点 3）
-    workflow["3"]["inputs"]["seed"] = random.randint(1, 10**14)
-    # 动态修改画幅（节点 5）
-    workflow["5"]["inputs"]["width"] = width
-    workflow["5"]["inputs"]["height"] = height
-    
-    return workflow
+from developTools.message.message_components import Image, Text
+from framework_common.utils.system_logger import get_logger
+from framework_common.utils.utils import delay_recall
+from run.ai_generated_art.service.audit_policy import requires_nsfw_audit
+from run.ai_generated_art.service.config_helper import get_sd_audit_api
+from run.ai_generated_art.service.setu_moderate import pic_audit_standalone
+from run.comfyui_api.comfy_api.client import ComfyUIClient
+from run.comfyui_api.comfy_api.workflow import ComfyWorkflow
+
+logger = get_logger("my_comfy")
+_server_index = 0
+
+
+def _pick_server_url(cfg: dict) -> str:
+    global _server_index
+    servers = cfg.get("servers") or ["http://127.0.0.1:8188"]
+    url = servers[_server_index % len(servers)]
+    _server_index = (_server_index + 1) % len(servers)
+    return url
+
+
+async def run_t2i_workflow(prompt: str, config, output_dir: str = "data/pictures/cache") -> Optional[str]:
+    cfg = config.my_comfy.config or {}
+    wf_path = cfg.get("workflow_path", "run/my_comfy/service/simple_t2i.json")
+    if not os.path.exists(wf_path):
+        raise FileNotFoundError(f"找不到工作流文件: {wf_path}")
+
+    nodes = cfg.get("nodes") or {}
+    prompt_node = str(nodes.get("prompt_node_id", "6"))
+    seed_node = str(nodes.get("seed_node_id", "3"))
+    output_node = str(nodes.get("output_node_id", "9"))
+
+    proxy = (config.common_config.basic_config.get("proxy") or {}).get("http_proxy") or None
+    server_url = _pick_server_url(cfg)
+
+    async with ComfyUIClient(server_url, proxy=proxy) as client:
+        workflow = ComfyWorkflow(wf_path)
+        workflow.add_replacement(prompt_node, "text", prompt)
+        # 每次注入随机种子，确保 ComfyUI 重新采样
+        workflow.add_replacement(seed_node, "seed", random.randint(1, 999_999_999_999))
+        # 注册默认图片下载节点，结果保存在 results[output_node]["DEFAULT_DOWNLOAD"]
+        workflow.add_output_node(output_node)
+
+        results = await client.execute_workflow(workflow, output_dir)
+
+    if isinstance(results, dict) and results.get("error"):
+        raise RuntimeError(results["error"])
+
+    img_path = (results.get(output_node) or {}).get("DEFAULT_DOWNLOAD")
+    if isinstance(img_path, list):
+        img_path = img_path[0] if img_path else None
+    return img_path
+
+
+async def call_comfy_draw(bot, event, config, prompt: str):
+    """核心生图入口：同时被 QQ 指令和 CoreReply Function Calling 调用"""
+    prompt = (prompt or "").strip()
+    if not prompt:
+        await bot.send(event, "请提供英文或中文画面描述词哦~", Quote=True)
+        return None
+
+    # 1. 发送非阻塞占位提示并在 10 秒后自动撤回防刷屏
+    tip = await bot.send(event, "🎨 已提交 ComfyUI 生图队列，请稍候…", Quote=True)
+    if tip:
+        await delay_recall(bot, tip, 10)
+
+    try:
+        img_path = await run_t2i_workflow(prompt=prompt, config=config)
+        if not img_path or not os.path.exists(img_path):
+            await bot.send(event, "生成完成但未获取到图片文件，请检查 ComfyUI 输出节点 ID。", Quote=True)
+            return None
+
+        # 2. 群聊场景按框架审核策略执行 NSFW 检测（私聊 group_id 为 None 时自动跳过或按策略处理）
+        group_id = getattr(event, "group_id", None)
+        art_cfg = (getattr(config, "ai_generated_art", None) and config.ai_generated_art.config.get("ai绘画")) or {}
+        if group_id and requires_nsfw_audit(art_cfg, group_id):
+            with open(img_path, "rb") as f:
+                b64 = base64.b64encode(f.read()).decode("utf-8")
+            try:
+                is_nsfw = await pic_audit_standalone(b64, return_none=True, url=get_sd_audit_api(config))
+            except Exception as audit_err:
+                logger.warning(f"NSFW 审核接口异常: {audit_err}")
+                warn = await bot.send(event, "审核接口不可用，为保证群聊安全已拦截发送。", Quote=True)
+                if warn:
+                    await delay_recall(bot, warn, 10)
+                return None
+            if is_nsfw:
+                warn = await bot.send(event, "生成的画面未通过安全审核，已拦截发送。", Quote=True)
+                if warn:
+                    await delay_recall(bot, warn, 10)
+                return None
+
+        # 3. 回发成图（本地文件传绝对路径，同时兼容 OneBot v11 和 Milky）
+        await bot.send(event, [Text("✨ 生成完成：\n"), Image(file=os.path.abspath(img_path))], Quote=True)
+        return None  # 已发完结果，返回 None 避免 CoreReply 重复回复
+
+    except Exception as exc:
+        logger.error(f"ComfyUI 生图失败: {exc}")
+        await bot.send(event, f"生图失败：{exc}", Quote=True)
+        return None
 ```
 
-## 第三步：提交任务并回传图片
+---
 
-通过 ComfyUI 标准 HTTP 接口提交 Prompt 并轮询 `/history/{prompt_id}` 等待结果：
+## 5. 第五步：同时接入 QQ 指令和 AI Function Calling
+
+把业务和事件监听拆开后，你会发现同时接两套入口只需要极少代码：
+
+### `run/my_comfy/main.py`（QQ 指令入口）
 
 ```python
-from developTools.message.message_chain import MessageChain
-from developTools.message.message_components import Image, Text, At
+# -*- coding: utf-8 -*-
+from developTools.event.events import (
+    GroupMessageEvent,
+    PrivateMessageEvent,
+    is_self_message_event,
+)
+from .service.generator import call_comfy_draw
 
-COMFYUI_HOST = "127.0.0.1:8188"
 
-async def generate_and_send(bot, event, user_prompt: str):
-    prompt_workflow = build_workflow(user_prompt, "lowres, bad anatomy, bad hands, text, blurry")
-    
-    await bot.send(event, "正在连接 ComfyUI 算力工坊，请稍候片刻喵~ 🎨")
-    
-    async with httpx.AsyncClient() as client:
-        # 1. 提交任务队列
-        res = await client.post(
-            f"http://{COMFYUI_HOST}/prompt",
-            json={"prompt": prompt_workflow}
-        )
-        prompt_id = res.json()["prompt_id"]
-        
-        # 2. 轮询历史记录等待生成完成
-        while True:
-            await asyncio.sleep(2)
-            hist_res = await client.get(f"http://{COMFYUI_HOST}/history/{prompt_id}")
-            hist_data = hist_res.json()
-            if prompt_id in hist_data:
-                # 提取输出图片文件名
-                outputs = hist_data[prompt_id]["outputs"]
-                # 遍历找到 SaveImage 节点
-                for node_id, output in outputs.items():
-                    if "images" in output:
-                        img_info = output["images"][0]
-                        filename = img_info["filename"]
-                        subfolder = img_info.get("subfolder", "")
-                        
-                        # 拼接完整图片下载地址
-                        img_url = f"http://{COMFYUI_HOST}/view?filename={filename}&subfolder={subfolder}&type=output"
-                        
-                        # 回发群聊
-                        await bot.send(event, MessageChain([
-                            At(qq=event.sender.user_id),
-                            Text("\n✨ 你的 ComfyUI 魔法画作已经渲染完成啦！"),
-                            Image(file=img_url)
-                        ]))
-                        return
+def main(bot, config):
+    @bot.on(GroupMessageEvent)
+    @bot.on(PrivateMessageEvent)
+    async def on_comfy_command(event):
+        if is_self_message_event(event, getattr(bot, "id", None)):
+            return
+
+        cfg = config.my_comfy.config or {}
+        if not cfg.get("enable", False):
+            return
+
+        prefix = str(cfg.get("command_prefix", "#cui "))
+        text = event.pure_text or ""
+        if text.startswith(prefix):
+            prompt = text[len(prefix):].strip()
+            await call_comfy_draw(bot, event, config, prompt)
 ```
+
+### `run/my_comfy/__init__.py`（注册给 CoreReply 大模型）
+
+```python
+# -*- coding: utf-8 -*-
+plugin_description = "自定义 ComfyUI 文生图服务"
+
+dynamic_imports = {
+    "run.my_comfy.service.generator": ["call_comfy_draw"],
+}
+
+function_declarations = [
+    {
+        "name": "call_comfy_draw",
+        "description": "当用户要求使用 ComfyUI 画一张指定画面描述的图片时调用此工具。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "prompt": {
+                    "type": "string",
+                    "description": "用于 ComfyUI 文生图的详细英文提示词（Danbooru 标签或自然语言描述）",
+                }
+            },
+            "required": ["prompt"],
+        },
+    }
+]
+```
+
+完成这五个文件后，群友既可以直接发 `#cui 1girl, starry sky, anime` 精准生图，也可以直接对机器人说“帮我用 ComfyUI 画一张星空下的少女”，CoreReply 会自动把中文润色成英文 Prompt 后调起 `call_comfy_draw`！
+
+---
+
+## 下一课
+
+到这里所有核心开发技能已全部打通。最后一课专门为你和 AI Coding Agent 整理了实战中最关键的规则手册：[AI Agent 开发规范、调试工作流及避坑清单](/docs/framework/agent-guide)。

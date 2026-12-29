@@ -1,101 +1,201 @@
 ---
-title: 编写你的第一个框架插件
-description: 在 Eridanus 框架下从零创建带配置热重载、冷却控制与用户资产操作的完整插件
+title: 5 分钟写出你的第一个插件
+description: 从 20 行 Hello World 到带配置热重载、冷却防刷屏及真实权限校验的完整 Eridanus 插件
 ---
 
-本节演示如何在 Eridanus 框架下创建一个带专属配置、冷却判定、权限检测与消息回复的完整插件。
+这一课我们不讲抽象概念，直接动手在 `run/` 目录下从零写出一个**能立刻跑通、支持热重载、同时兼容 OneBot v11 和 Milky** 的完整插件。
 
-## 插件目录规范
+---
 
-在 `run/` 目录下新建插件文件夹，例如 `run/my_lucky_draw/`：
+## 阶段一：20 行 Hello World（3 分钟跑通）
+
+假设我们要做一个叫 `hello_demo` 的小插件：只要有人在群里或私聊发 `你好世界`，机器人就回复一句问候。
+
+### 1. 新建插件目录和两个文件
 
 ```text
-run/my_lucky_draw/
-├── __init__.py       # 包初始化文件（可在此导出 Function Calling 工具）
-├── main.py           # 插件逻辑入口（必须包含 main(bot, config) 函数）
-└── config.yaml       # 插件专属配置文件（支持动态热重载）
+run/hello_demo/
+├── __init__.py
+└── main.py
 ```
 
-## 第一步：编写配置 `config.yaml`
+`run/hello_demo/__init__.py`（给 WebUI 和日志提供中文简介）：
 
-在 `run/my_lucky_draw/config.yaml` 中写入：
+```python
+# -*- coding: utf-8 -*-
+plugin_description = "新手示例插件：打招呼及抽奖演示"
+```
+
+`run/hello_demo/main.py`：
+
+```python
+# -*- coding: utf-8 -*-
+from developTools.event.events import (
+    GroupMessageEvent,
+    PrivateMessageEvent,
+    is_self_message_event,
+)
+
+
+def main(bot, config):
+    """PluginManager 启动或热重载时会自动调用此入口，注入 (bot, config)"""
+
+    @bot.on(GroupMessageEvent)
+    @bot.on(PrivateMessageEvent)
+    async def on_hello(event):
+        # 必须防护：防止开启 reportSelfMessage 时机器人回复自己导致死循环
+        if is_self_message_event(event, getattr(bot, "id", None)):
+            return
+
+        if event.pure_text.strip() == "你好世界":
+            await bot.send(event, "你好呀！这是我的第一个 Eridanus 插件~", Quote=True)
+```
+
+### 2. 不用打扰真 QQ 群，直接用 WebUI 沙箱测！
+
+1. 启动（或如果机器人正在运行，新增文件后在 WebUI「系统运维」点一下 **插件热重载**，或在 QQ 私聊发 `/reload all`）。
+2. 在控制台日志看到 `插件 hello_demo 找到 1 个main函数`、`插件 hello_demo 加载成功` 即代表装载成功。
+3. 打开 WebUI Next（`http://127.0.0.1:5007`）左侧的 **能力调度 -> 功能测试沙箱**：
+   - 选择「群聊」或「私聊」模式，发送 `你好世界`；
+   - 立刻就能在右侧看到机器人回复 `你好呀！这是我的第一个 Eridanus 插件~`，**完全不会发到真实 QQ 群，也不污染聊天记忆**。
+
+---
+
+## 阶段二：升级为生产级插件（配置热重载 + 冷却 + 真实权限 + 清理钩子）
+
+现实里的插件通常需要：
+- 能直接在 WebUI Next「配置中心」里改开关和参数（不用改代码）；
+- 防止群友刷屏（按用户做冷却限制）；
+- 校验用户的框架权限等级（复用 `framework_common.database_util.User.get_user`）；
+- 代码热重载时干净清理内存状态（`plugin_cleanup`）。
+
+### 第一步：创建 `run/hello_demo/config.yaml`
+
+在 YAML 里写好中文注释——**WebUI Next 和 Android 配置中心会自动把这些注释渲染成每个配置项的中文说明和右侧目录**！
 
 ```yaml
+# 是否启用本插件
 enable: true
-min_user_level: 0           # 最低参与权限等级
-reward_gold_range: [10, 50] # 每次抽取的金币奖励范围
-cooldown_seconds: 60        # 冷却时间（秒）
+
+# 触发关键词（修改后保存，0.5 秒内自动热生效）
+trigger_word: "每日好运"
+
+# 最低允许使用的权限等级（0=普通群友, 10=关注者, 100=贡献者, 500=信任者, 1000=管理员）
+min_permission: 0
+
+# 单用户冷却时间（秒）
+cooldown_seconds: 30
+
+# 随机运势文案池
+fortune_pool:
+  - "大吉：今天写代码零 Bug，一遍过编译！"
+  - "中吉：喝杯奶茶，下午灵感会突然冒出来~"
+  - "小吉：平平淡淡也是福，记得早点休息哦。"
 ```
 
-## 第二步：编写业务逻辑 `main.py`
+### 第二步：升级 `run/hello_demo/main.py`
 
-在 `run/my_lucky_draw/main.py` 中实现事件监听与业务逻辑：
+下面这段代码里的**每一个导入路径、方法名、属性名都完全对照当前 Eridanus 源码验证过**：
 
 ```python
 # -*- coding: utf-8 -*-
 import random
 import time
-from developTools.event.events import GroupMessageEvent
-from developTools.message.message_chain import MessageChain
-from developTools.message.message_components import Text, At, Image
-from framework_common.database_util.User import User # 框架内置用户模型
+from typing import Dict
 
-# 内存记录冷却时间：{user_id: last_timestamp}
-user_cooldowns = {}
+from developTools.event.events import (
+    GroupMessageEvent,
+    PrivateMessageEvent,
+    is_self_message_event,
+)
+from developTools.message.message_components import At, Text
+from framework_common.database_util.User import get_user
+from framework_common.utils.system_logger import get_logger
+
+logger = get_logger("hello_demo")
+
+# 内存冷却表：{user_id: last_trigger_ts}
+_user_cooldowns: Dict[int, float] = {}
+
+
+def plugin_cleanup():
+    """插件卸载或热重载前，PluginManager 会自动调用此函数释放资源"""
+    _user_cooldowns.clear()
+    logger.info("hello_demo 卸载清理完成")
+
+
+def _get_plugin_cfg(config) -> dict:
+    """安全读取插件配置，避免配置文件缺失时抛 AttributeError"""
+    try:
+        return config.hello_demo.config or {}
+    except AttributeError:
+        return {}
+
 
 def main(bot, config):
     @bot.on(GroupMessageEvent)
-    async def handle_lucky_draw(event: GroupMessageEvent):
-        # 1. 严格匹配触发命令
-        if event.pure_text.strip() != "幸运抽奖":
-            return
-            
-        # 2. 动态读取配置
-        plugin_cfg = config.my_lucky_draw.config
-        if not plugin_cfg.get("enable", True):
+    @bot.on(PrivateMessageEvent)
+    async def handle_fortune(event):
+        # 1. 忽略 Bot 自己发出的消息
+        if is_self_message_event(event, getattr(bot, "id", None)):
             return
 
-        user_id = event.sender.user_id
-        current_time = time.time()
-        
-        # 3. 冷却时间判定
-        cd = plugin_cfg.get("cooldown_seconds", 60)
-        last_time = user_cooldowns.get(user_id, 0)
-        if current_time - last_time < cd:
-            remain = int(cd - (current_time - last_time))
-            await bot.send(event, MessageChain([
-                At(qq=user_id),
-                Text(f" 慢点抽嘛~ 还要等 {remain} 秒才可以再试哦！")
-            ]))
+        # 2. 实时读取热重载配置（不要在 main() 外层把数值缓存死）
+        cfg = _get_plugin_cfg(config)
+        if not cfg.get("enable", True):
             return
 
-        # 4. 检查用户等级
-        user_info = User.get_user(user_id)
-        min_level = plugin_cfg.get("min_user_level", 0)
-        if user_info and user_info.get("level", 0) < min_level:
-            await bot.send(event, f"权限等级不足喵！需要达到 {min_level} 级~")
+        trigger_word = str(cfg.get("trigger_word", "每日好运")).strip()
+        if event.pure_text.strip() != trigger_word:
             return
 
-        # 5. 执行抽奖与金币发放
-        gold_range = plugin_cfg.get("reward_gold_range", [10, 50])
-        gold = random.randint(gold_range[0], gold_range[1])
-        if user_info:
-            User.add_gold(user_id, gold) # 直接调用框架内置接口加金币
+        user_id = getattr(event, "user_id", None) or getattr(getattr(event, "sender", None), "user_id", 0)
+        nickname = getattr(getattr(event, "sender", None), "nickname", "") or str(user_id)
+        is_group = isinstance(event, GroupMessageEvent)
 
-        user_cooldowns[user_id] = current_time
+        # 3. 冷却检查
+        now = time.time()
+        cd = max(0, int(cfg.get("cooldown_seconds", 30)))
+        last_ts = _user_cooldowns.get(user_id, 0.0)
+        if cd > 0 and now - last_ts < cd:
+            remain = int(cd - (now - last_ts)) + 1
+            tip = f"歇会儿再抽嘛~ 还要等 {remain} 秒哦！"
+            comps = [At(qq=user_id), Text(" " + tip)] if is_group else [Text(tip)]
+            await bot.send(event, comps)
+            return
 
-        # 6. 发送复合消息链
-        reply_chain = MessageChain([
-            At(qq=user_id),
-            Text(f"\n🎉 欧气爆发！恭喜你抽中了 {gold} 枚金币！\n快去个人信息里查看你的最新小金库吧~")
-        ])
-        await bot.send(event, reply_chain)
-        bot.logger.info(f"用户 {user_id} 完成了一次幸运抽奖，获得 {gold} 金币")
+        # 4. 异步查询真实用户档案并校验权限等级
+        try:
+            user = await get_user(user_id, nickname=nickname)
+            min_perm = int(cfg.get("min_permission", 0))
+            if user is not None and (user.permission or 0) < min_perm:
+                await bot.send(event, f"当前权限等级为 {user.permission}，需要达到 {min_perm} 级才能使用哦~", Quote=True)
+                return
+
+            # 5. 执行业务逻辑并发送复合消息
+            pool = cfg.get("fortune_pool") or ["今日诸事皆宜~"]
+            picked = random.choice(list(pool))
+            _user_cooldowns[user_id] = now
+
+            if is_group:
+                await bot.send(event, [At(qq=user_id), Text(f"\n✨ {picked}")], Quote=True)
+            else:
+                await bot.send(event, f"✨ {picked}")
+
+            logger.info(f"用户 {user_id} 触发了 {trigger_word}")
+        except Exception as e:
+            logger.error(f"hello_demo 执行异常: {e}", exc_info=True)
+            await bot.send(event, "抽签时出了点小状况，请稍后再试~")
 ```
 
-## 第三步：启动测试
+---
 
-1. 启动 `main.py`；
-2. 控制台输出：`[PluginManager] 已加载插件: run.my_lucky_draw.main`；
-3. 在群里发送 `幸运抽奖`，机器人会艾特发送者并结算金币奖励；
-4. 在不重启机器人的情况下修改 `config.yaml`，将 `reward_gold_range` 改为 `[100, 200]` 并保存，再次抽奖即可生效新配置。
+## 阶段三：验证热重载生效
+
+1. 保存 `run/hello_demo/main.py` 后，注意看终端日志：`PluginManager` 会在 **1.2 秒尾部防抖** 后自动卸载旧版本（触发 `plugin_cleanup()`）并重新装载新代码，无需重启机器人。
+2. 打开 WebUI Next **配置中心**，在顶部下拉菜单里已经能直接看到 `hello_demo · 新手示例插件：打招呼及抽奖演示.config`！
+3. 把 `trigger_word` 改成 `测运势` 点保存，不需要重启进程，马上在沙箱或群里发 `测运势` 即可生效。
+
+<Callout type="tip" title="下一步学什么？">
+现在你已经跑通了一个完整插件！接下来进入 [消息收发、组件及 OneBot / Milky 双协议兼容](/docs/framework/messages-events)，系统掌握图片、语音、转发消息和双协议避坑要点。
+</Callout>

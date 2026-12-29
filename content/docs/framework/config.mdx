@@ -1,66 +1,158 @@
 ---
-title: Config 配置热重载
-description: 使用 YAMLManager 实现树形配置访问与 Watchdog 毫秒级防抖热重载
+title: YAML 配置中心及热重载
+description: 掌握 YAMLManager 属性树访问、带注释写回、回调去重、WebUI 自动表单渲染及热重载防回环机制
 ---
 
-Eridanus 的配置系统基于 `framework_common/framework_util/yamlLoader.py` 中的 `YAMLManager` 构建。它将 `run/` 下所有插件目录的 `config.yaml` 自动聚合为一个面向对象的属性树，并内置基于 **Watchdog** 的文件监视器与防抖热重载机制。
+Eridanus 的配置系统由 `framework_common/framework_util/yamlLoader.py` 中的 `YAMLManager` 驱动。只要按规范把配置写在 `run/<插件名>/config.yaml` 中，就能同时获得四项开箱即用的能力：
+
+1. **属性树读取**：`config.my_plugin.config["key"]` 随取随用；
+2. **Watchdog 毫秒级热重载**：修改磁盘 YAML 后 0.5 秒自动生效，且原地保持字典引用不变；
+3. **带注释无损写回**：基于 `ruamel.yaml`，代码改配置再落盘不会丢失用户的中文注释；
+4. **WebUI Next / Android 自动渲染**：配置中心会自动读取你的 YAML 结构和行内/上方注释，生成分组表单、数据类型校验、右侧目录（TOC）及密钥掩码。
+
+---
 
 ## 1. 配置对象的层级访问
 
-当主程序调用 `config = YAMLManager("run")` 时，管理器会递归扫描所有子目录，并将目录名与文件名映射为 Python 对象的属性：
+主程序 `main.py` 启动时会执行 `config = YAMLManager("run")`，并行扫描 `run/` 根目录以及每个插件目录下的 `.yaml` / `.yml` 文件，将目录名和文件名映射为对象属性：
 
 ```python
-# 访问 run/common_config/basic_config.yaml 中的 master.id
-master_qq = config.common_config.basic_config["master"]["id"]
+# 1. 访问 run/common_config/basic_config.yaml
+master_id = config.common_config.basic_config["master"]["id"]
+bot_name = config.common_config.basic_config.get("bot", "Eridanus")
 
-# 访问 run/my_awesome_plugin/config.yaml 中的自定义参数
-my_api_key = config.my_awesome_plugin.config.get("api_key", "default_val")
+# 2. 访问 run/my_plugin/config.yaml
+plugin_cfg = config.my_plugin.config
+enabled = plugin_cfg.get("enable", False)
 
-# 访问 run/resource_collector/config.yaml 中的 asmr 字段
-asmr_level = config.resource_collector.config["asmr"]["asmr_level"]
+# 3. 如果同一插件目录下有多个 YAML（例如 run/core_reply/rag.yaml）
+rag_cfg = config.core_reply.rag
 ```
 
-层级规则：
+### 在未透传 `config` 参数的工具函数里获取配置
 
-- 根属性名称对应 `run/` 下的子文件夹名称；
-- 二级属性对应去掉 `.yaml` 后缀的配置文件名（目录下只有 `config.yaml` 时，直接通过 `.config` 访问）；
-- 读取到的内容为标准的 Python `dict` 或 `list` 结构。
+如果某个深层工具函数没有把 `config` 一层层传下来，可以直接取全局单例：
 
-## 2. 防抖热重载机制（Watchdog）
+```python
+from framework_common.framework_util.yamlLoader import YAMLManager
 
-`yamlLoader.py` 内部实现了 `YAMLFileHandler`：
+config = YAMLManager.get_instance()
+```
 
-1. **文件变更监听**：后台 `Observer` 监视线程捕获任何 `.yaml` 或 `.yml` 文件的写盘事件。
-2. **定时器防抖（0.3s）**：针对编辑器保存时产生的多次临时写入事件，防抖逻辑确保只在最后一次稳定落盘 0.3 秒后触发重新解析。
-3. **线程安全原子替换**：在互斥锁保护下重新读取 YAML，新字典原子替换内存中的旧对象。
-4. **即时生效**：插件代码下一次读取 `config.xxx` 时即可拿到最新值，无需重启 Python 进程。
+### 安全读取写法（强烈推荐）
 
-## 3. 插件配置实践
+如果插件首次安装时用户删掉了某个键或还没生成 `config.yaml`，直接写 `config.my_plugin.config["a"]["b"]` 容易抛 `AttributeError` 或 `KeyError`。推荐封装一个带默认值的辅助函数：
 
-在编写新插件 `run/my_plugin/` 时，建议按以下方式组织配置：
+```python
+def get_plugin_cfg(config) -> dict:
+    try:
+        return config.my_plugin.config or {}
+    except AttributeError:
+        return {}
+```
 
-### 创建专属 `config.yaml`
+---
+
+## 2. Watchdog 热重载及防误触原理
+
+`YAMLManager` 内部通过 `YAMLFileHandler` 监听整个 `run/` 目录下的 `.yaml` / `.yml` 文件，包含三重保护机制：
+
+1. **0.5 秒尾部防抖**：编辑器保存文件时常伴随多次临时写入，防抖窗口确保最后一次写入稳定 0.5 秒后才重新解析。
+2. **Blake2b 内容指纹去重**：计算 `(mtime_ns, size, blake2b_16B)`。Windows NTFS 索引、杀毒软件扫描或 `git status` 仅触碰文件元数据时，因内容摘要未变会直接跳过，绝不误触发热重载。
+3. **1.0 秒自身写盘防回环（`_internal_save_ts`）**：当插件调用 `config.save_yaml(...)` 写盘时，记录写入时间戳并刷新指纹；1 秒内 Watchdog 回传的自身变更事件会被直接忽略，避免陷入“写盘 -> 重载 -> 再写盘”死循环。
+4. **原地覆盖（`_update_with_override`）**：重载时并非新建字典替换，而是清空旧 `CommentedMap` 后把新键值和注释拷贝进去，因此外部持有的字典引用依然指向最新数据。
+
+---
+
+## 3. 代码修改配置并带注释写回（`save_yaml`）
+
+需要通过指令或逻辑修改配置并持久化到磁盘时，直接修改内存中的字典再调用 `config.save_yaml(config_name, plugin_name)`：
+
+```python
+# 修改 run/my_plugin/config.yaml 中的某个开关
+cfg = config.my_plugin.config
+cfg["enable"] = True
+cfg["cooldown_seconds"] = 15
+
+# 无损落盘：保留原有缩进、引号风格和所有 # 注释，且不会触发热重载回环
+config.save_yaml("config", "my_plugin")
+```
+
+> 如果是位于 `run/` 根目录下的独立 YAML（如 `run/foo.yaml`），第二个参数传 `None` 即可：`config.save_yaml("foo")`。
+
+---
+
+## 4. 监听配置变更回调（务必传 `key=` 去重！）
+
+如果你的插件把某些配置项（如正则表达式、HTTP 客户端超时、模型客户端）缓存到了内存变量中，希望用户在 WebUI 改完配置后立即刷新缓存，可以注册重载回调：
+
+```python
+def _on_yaml_reloaded(plugin_name: str):
+    if plugin_name == "my_plugin":
+        rebuild_local_cache()
+
+def main(bot, config):
+    # ✅ 正确：传入唯一 key，插件热重载时会自动覆盖旧回调，绝不累积重复触发
+    config.register_reload_callback(_on_yaml_reloaded, key="my_plugin_cache_refresh")
+```
+
+<Callout type="error" title="避坑：register_reload_callback 不传 key 会导致回调反复叠加">
+插件代码热重载时 `main(bot, config)` 会重新执行，生成新的函数对象引用。如果不传 `key="..."`，每次重载都会向 `config._reload_callbacks` 追加一份新回调，导致改一次 YAML 触发 N 次刷屏甚至引发重复重载。**任何时候注册回调都必须传入唯一的 `key`！**
+</Callout>
+
+---
+
+## 5. 让配置在 WebUI Next / Android 更好看、更安全
+
+WebUI Next 和 Android 的「配置中心」会自动解析 `run/<插件名>/*.yaml` 的结构和注释。写好 `config.yaml` 就能免费获得高质量管理界面：
 
 ```yaml
-enable: true
-reply_prefix: "【我的插件】"
-max_daily_limit: 10
-admin_level_required: 100
+# ==========================================
+# 插件总开关及基础参数（顶层注释会展示在卡片标题及右侧目录）
+# ==========================================
+enable: true  # 是否启用本插件
+
+# 接口认证配置
+api:
+  # 服务地址（留空则走本地降级，绝不硬编码私人中转地址）
+  base_url: ""
+  # 鉴权密钥（键名含 api_key / token / secret / password 时，前端自动打码保护）
+  api_key: ""
+  # 超时时间（秒）
+  timeout_seconds: 15
+
+# 允许触发的关键词列表（前端自动渲染为可增删的标签/列表表单）
+keywords:
+  - "查询"
+  - "状态"
 ```
 
-### 在插件中读取注入的 `config`
+### 编写 `config.yaml` 的 4 条规范
 
-```python
-def main(bot, config):
-    @bot.on(GroupMessageEvent)
-    async def handle_msg(event: GroupMessageEvent):
-        # 实时读取，运行时修改 config.yaml 后这里会同步最新值
-        plugin_cfg = config.my_plugin.config
+1. **给顶层分组和关键字段写中文注释**：WebUI Next 配置中心右侧的进度目录（TOC）和卡片说明文字直接来源于 YAML 注释，写清含义能大幅降低小白配置门槛。
+2. **保持明确的数据类型**：布尔值写 `true`/`false`（不要写 `"true"`），数字写 `30`（不要写 `"30"`），列表初始化为 `[]`（不要写 `null`）。前端会根据初始类型自动渲染开关、数字输入框或列表编辑器，并进行保存前类型校验。
+3. **密钥字段统一命名**：API 密钥字段优先命名为 `api_key`、`token`、`secret`、`password`，并**始终默认留空 `""`**，严禁在默认配置里填入测试密钥。
+4. **热更新防冲突原则**：升级框架版本时，如果插件新增了配置项，代码读取时应使用 `.get("new_key", default_val)` 做兜底兼容，确保老用户的旧 `config.yaml` 也能无痛运行。
 
-        if not plugin_cfg.get("enable", False):
-            return
+---
 
-        prefix = plugin_cfg.get("reply_prefix", "")
-        if event.pure_text == "测试":
-            await bot.send(event, f"{prefix} 收到测试指令喵~")
-```
+## 6. 重要边界：运行期动态状态绝对不要写进 `run/*.yaml`
+
+很多新手（及 AI Agent）习惯把计数器、会话状态、用户签到表、功能开关直接写回 `run/<插件名>/state.yaml`。这是 **Eridanus 最常见的热重载风暴诱因**：
+
+- 每次改写 `run/` 下的 `.yaml` 都会被 `YAMLManager` 捕获，进而通过回调通知 `PluginManager` 卸载并重载整个插件；
+- 高频状态写入会导致插件不断卸载、重连、丢消息。
+
+**正确持久化位置**：
+
+| 数据类型 | 推荐存放位置 | 原因 |
+| :--- | :--- | :--- |
+| 人类编辑的配置参数 | `run/<插件名>/config.yaml` | 需要 WebUI 配置中心可视化编辑及注释保留 |
+| 轻量运行期开关 / JSON 状态 | `data/<插件名>/state.json`（或像 `run/core_reply/function_control.json` 一样使用 `.json`） | `YAMLManager` 只监听 `.yaml`/`.yml`，读写 `.json` 绝不触发插件热重载 |
+| 结构化数据、记录表、历史日志 | `data/dataBase/<插件名>.db`（SQLite WAL） | 并发安全、零重载副作用，还能自动在 WebUI「数据库管理」中可视化浏览 |
+
+---
+
+## 下一课
+
+配置管理清楚后，进入最容易出隐藏 Bug 的环节：[插件生命周期、热重载及 `plugin_cleanup`](/docs/framework/lifecycle)。

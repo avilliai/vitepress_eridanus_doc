@@ -1,281 +1,186 @@
 ---
-title: Function Calling 调度体系
-description: 掌握 Eridanus 中 dynamic_imports、function_declarations 声明规范、上下文注入与工具管控机制
+title: Function Calling 工具及 CoreReply Skills
+description: 掌握 dynamic_imports / function_declarations 工具注册规范、非阻塞长任务模式、工具热刷新、function_control 开关及 SKILL.md 技能包编写
 ---
 
-在 Eridanus 中，CoreReply 对话中枢能够调用点歌、抽卡、查动态或下载视频等功能，依赖的是框架内置的 **Function Calling（工具调用）体系**（核心加载器位于 `func_map_loader.py` 与 `core_reply`）。
+在 Eridanus 中，让 CoreReply 对话大模型“听懂自然语言并自动干活”有两种官方扩展方式：
 
-## 1. 调度链路概览
+1. **Function Calling 工具**（`run/<插件名>/__init__.py`）：把 Python 异步函数注册为结构化工具，适合查数据、发图、点歌、调 API、执行定时任务等需要执行确定代码逻辑的场景；
+2. **CoreReply Skills**（`skills/<skill-name>/SKILL.md`）：按官方 LLM Skill 规范编写的按需加载提示词 + 参考文档 + 可选脚本包，适合教大模型遵循一套复杂业务 SOP、工作流或领域知识。
 
-```text
-[群友发消息] -> "Yucca，帮我下载一下这个 B 站视频呗：https://b23.tv/xxx"
-      ↓
-[CoreReply 思考]
-  - 携带所有已注册插件导出的 function_declarations 向 LLM 发起意图分析
-      ↓
-[LLM 返回 Tool Call 请求]
-  - 工具名: "download_video"
-  - 抽取出的模型参数: {"url": "https://b23.tv/xxx", "platform": "bilibili", "type": "video"}
-      ↓
-[框架核心路由执行]
-  - 根据 dynamic_imports 找到 "run.streaming_media.youtube" 中的 download_video
-  - 自动注入上下文对象：download_video(bot, event, config, url=..., platform=..., type=...)
-      ↓
-[工具执行完毕]
-  - 若返回 None：流程结束，不再调用大模型（适合已自行完成发图/清记录的静默工具）
-  - 若返回 dict：将数据作为 Tool Output 再次喂给 LLM，触发 CoreReply 二次生成人格化回复
-```
+---
 
-## 2. `__init__.py` 三要素声明
+## 第一部分：Function Calling 工具调度体系
 
-在 Eridanus 中，每个具备工具调用能力的插件目录（位于 `run/<插件名>/` 下）必须在其 `__init__.py` 中声明以下三个元数据：
-
-1. **`plugin_description`**：字符串，向插件扫描器简短描述本插件的服务定位。
-2. **`dynamic_imports`**：字典映射，告诉底层 `func_map_loader` 该函数位于哪个 Python 模块下，用于动态按需导入。
-3. **`function_declarations`**：符合 Gemini / OpenAPI Schema 规范的工具描述列表，包含 `name`、`description` 和 `parameters`。
-
-### 源码示例：`run/streaming_media/__init__.py`
-
-```python
-# 位于 run/streaming_media/__init__.py
-
-plugin_description = "媒体服务"
-
-# 1. 动态导入映射表：模块完整路径 -> [导出的函数名称列表]
-dynamic_imports = {
-    "run.streaming_media.youtube": ["download_video"],
-    "run.streaming_media.cloud_music_parsing": ["parse_cloud_music"]
-}
-
-# 2. 供大模型理解的工具参数 Schema
-function_declarations = [
-    {
-        "name": "download_video",
-        "description": "下载youtube/bilibili的视频或音频。",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "type": {
-                    "type": "string",
-                    "enum": ["video", "audio"],
-                    "description": "下载类型。asmr100平台只能下载audio"
-                },
-                "url": {
-                    "type": "string",
-                    "description": "视频/音频的链接地址"
-                },
-                "platform": {
-                    "type": "string",
-                    "enum": ["youtube", "bilibili", "asmr100"],
-                    "description": "视频的来源平台。域名为b23.tv的为bilibili"
-                }
-            },
-            "required": [
-                "url",
-                "platform"
-            ]
-        }
-    },
-    {
-        "name": "parse_cloud_music",
-        "description": "解析并下载网易云音乐单曲",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "url": {
-                    "type": "string",
-                    "description": "音频的链接地址"
-                }
-            },
-            "required": [
-                "url"
-            ]
-        }
-    }
-]
-```
-
-<Callout type="info" title="不要在外层嵌套多余结构">
-在 `function_declarations` 中，每个条目直接是 `{"name": ..., "description": ..., "parameters": ...}` 的扁平字典。不要在外层额外包装 `{"type": "function", "function": ...}`，底层 LLM 适配器在发送前会根据具体 API 自行包装。
-</Callout>
-
-## 3. 函数签名约定：`(bot, event, config)`
-
-<Callout type="error" title="工具入参固定约定">
-无论工具接收多少个大模型传入的业务参数，函数签名的前三个位置参数必须固定为：
-
-```python
-async def your_tool_func(bot: ExtendBot, event, config: YAMLManager, ...):
-```
-</Callout>
-
-### 为什么不在 `function_declarations` 中声明这三个参数？
-
-这三个对象属于框架内部的系统上下文：
-
-- `bot`：`ExtendBot` 实例，用于发送消息、语音或图片；
-- `event`：触发本次调用的消息事件（包含 `user_id`、`group_id`、`pure_text` 等）；
-- `config`：全局配置热重载单例管理器（`YAMLManager`）。
-
-大模型只需从对话中提取业务参数（如 `url`、`platform`、`target`），底层 `build_tool_fixed_params()` 在调用函数时会自动将 `(bot, event, config)` 传入前三个形参。
-
-### 纯上下文工具示例
-
-下面的清除上下文工具不需要大模型传递任何额外参数：
-
-```python
-async def clear_chat_history(bot: ExtendBot, event, config: YAMLManager):
-    """清除当前用户在本会话的 CoreReply 对话历史"""
-    ctx = ContextManager(config)
-    group_id = getattr(event, "group_id", None)
-    # 直接利用传入的 event 和 config 结算业务
-    ctx.clear_session(group_id, event.user_id)
-    # 直接通过传入的 bot 发送反馈给用户
-    await bot.send(event, "好的，对话记录已清除～")
-```
-
-## 4. 返回值及二次调用
-
-工具执行完毕后是否触发 AI 二次回复，由函数返回值决定：
-
-### 返回 `None`：静默结束
-
-如果工具内部已经通过 `await bot.send(...)` 发送了最终结果，直接返回 `None`（或不写 `return`）。CoreReply 检测到返回为空时，本次对话链路直接结束，不会再触发大模型回复，避免多余的 Token 消耗。
-
-### 返回 `dict`：触发 CoreReply 二次调用
-
-如果工具负责查询数据或抽卡，并希望 AI 结合角色人设对结果进行组织和回复，函数必须返回一个 Python `dict`。CoreReply 会捕获该字典作为 `Tool Output` 提交回大模型，由模型生成最终回复。
-
-### 源码示例：塔罗牌占卜工具（`call_tarot`）
-
-```python
-import random
-from developTools.message.message_components import Text, Image
-from framework_common.framework_util.manshuo_draw import manshuo_draw
-
-async def call_tarot(bot, event, config):
-    # 1. 检查彩蛋牌分支
-    if (config.basic_plugin.config["tarot"]["彩蛋牌"] and 
-        random.randint(1, 100) < config.basic_plugin.config["tarot"]["彩蛋牌"]["probability"]):
-        
-        cards_ = config.basic_plugin.config["tarot"]["彩蛋牌"]["card_index"]
-        card = random.choice(cards_)
-        card_path, text = list(card.items())[0]
-        if text == "": 
-            text = "no description"
-            
-        # 工具内部先发一张牌面图片
-        await bot.send(event, [Text(f"{text}"), Image(file=card_path)])
-        
-        # 返回字典，供 CoreReply 获取彩蛋信息并组织解说
-        return {"text": "开出彩蛋牌，来源：jojo的奇妙冒险", "img": card_path}
-
-    # 2. 普通牌面分支：渲染长图后发送
-    txt, img, tarots = tarotChoice('bilibili')
-    await bot.send(event, Image(file=(
-        await manshuo_draw([
-            {'type': 'basic_set', 'img_width': 750, 'img_name_save': f'{event.pure_text}_{tarots}.png'},
-            {'type': 'img', 'subtype': 'common_with_des_right', 'img': [img], 'content': [txt]}
-        ])
-    )))
-    
-    # 将抽卡结果字典返回给 core_reply，触发 AI 结合牌意解卦
-    return {"text": txt, "img": img}
-```
-
-## 5. 从零编写带 Function Calling 的插件
-
-下面以新增“群积分小金库查询”工具为例：
-
-### 第一步：创建插件目录结构
+### 1. 调度链路概览
 
 ```text
-run/gold_vault/
-├── __init__.py          # 存放元数据、dynamic_imports 与 function_declarations
-└── service.py           # 存放具体实现的异步工具函数
+[群友发消息] -> "帮我看看我的签到天数和权限等级"
+      ↓
+[CoreReply 意图分析]
+  - 过滤掉 function_control.json 里被禁用的工具
+  - 携带其余插件的 function_declarations 发起 LLM 请求
+      ↓
+[LLM 返回 Tool Call]
+  - 工具名: "query_my_profile"
+  - 参数: {"include_sign_days": true}
+      ↓
+[框架路由执行 (func_map_loader.py)]
+  - 按 dynamic_imports 导入函数
+  - build_tool_fixed_params() 自动把 (bot, event, config) 注入前三个参数
+  - 实际执行: await query_my_profile(bot, event, config, include_sign_days=True)
+      ↓
+[根据返回值决定下一步]
+  - 返回 None  -> 流程静默结束（适合工具内部已直接 bot.send 发完图/结果，省一次 LLM 调用）
+  - 返回 dict  -> 作为 Tool Output 喂回给 LLM，由机器人结合当前人设口吻组织最终回复
 ```
 
-### 第二步：编写 `run/gold_vault/__init__.py`
+---
+
+### 2. `__init__.py` 三要素声明规范
+
+每个要向 CoreReply 暴露工具的插件目录（`run/<插件名>/__init__.py`）需声明三个顶层变量：
+
+1. **`plugin_description`**（`str`）：插件中文简介（同时展示在 WebUI「功能开关」和「配置中心」中）。
+2. **`dynamic_imports`**（`dict[str, list[str]]` 或函数列表）：告诉 `framework_common/framework_util/func_map_loader.py` 去哪里导入函数。
+3. **`function_declarations`**（`list[dict]`）：扁平的 JSON Schema 工具声明列表。
+
+<Callout type="warning" title="两个极易踩坑的硬规则">
+1. **`function_declarations` 必须保持扁平结构**：每个元素直接是 `{"name": ..., "description": ..., "parameters": ...}`，**绝不要**在外层包裹 OpenAI 风格的 `{"type": "function", "function": {...}}`！底层客户端会自动按 OpenAI / Gemini 协议做格式转换。
+2. **保持 `__init__.py` 轻量无副作用**：WebUI 后端和 `function_control.py` 会隔离执行 `__init__.py` 来探测 `plugin_description` 及 `function_declarations`，切勿在 `__init__.py` 顶层建立网络连接、初始化大模型客户端或读写大文件。
+</Callout>
+
+---
+
+### 3. 完整可运行示例：个人档案查询工具
+
+#### 目录结构
+
+```text
+run/profile_helper/
+├── __init__.py          # 仅放纯数据声明，零副作用
+└── service/
+    └── query.py         # 具体异步实现（放在 service/ 下，避免被误扫 main）
+```
+
+#### `run/profile_helper/__init__.py`
 
 ```python
-plugin_description = "小金库积分服务"
+# -*- coding: utf-8 -*-
+plugin_description = "用户档案查询工具"
 
 dynamic_imports = {
-    "run.gold_vault.service": ["query_user_coins"]
+    "run.profile_helper.service.query": ["query_my_profile"],
 }
 
 function_declarations = [
     {
-        "name": "query_user_coins",
-        "description": "查询当前群友或指定成员的小金库金币余额与钱包等级",
+        "name": "query_my_profile",
+        "description": "查询当前发言用户在 Eridanus 中的权限等级、好感度以及累计签到天数。",
         "parameters": {
             "type": "object",
             "properties": {
-                "target_name": {
-                    "type": "string",
-                    "description": "要查询的用户昵称，若用户询问自己的资产则填'self'"
+                "include_sign_days": {
+                    "type": "boolean",
+                    "description": "是否同时查询签到天数及最近一次签到日期，默认 true",
                 }
             },
-            "required": ["target_name"]
-        }
+            "required": [],
+        },
     }
 ]
 ```
 
-### 第三步：编写 `run/gold_vault/service.py`
+#### `run/profile_helper/service/query.py`
 
 ```python
-from framework_common.database_util.User import get_user
+# -*- coding: utf-8 -*-
+from framework_common.database_util.User import get_signed_days, get_user
 
-async def query_user_coins(bot, event, config, target_name: str):
-    """前三个参数永远是 bot, event, config；第四个参数对应 parameters 里的 target_name"""
-    # 从数据库中读取用户数据
+
+async def query_my_profile(bot, event, config, include_sign_days: bool = True):
+    """
+    前三个参数固定由框架通过 build_tool_fixed_params 自动注入：(bot, event, config)
+    后续参数名必须和 function_declarations.parameters.properties 完全一致
+    """
     user = await get_user(event.user_id)
-    coin_count = user.coin
-    
-    # 返回结构化 dict，触发 CoreReply 二次生成回复
+    result = {
+        "user_id": user.user_id,
+        "nickname": user.nickname,
+        "permission": user.permission,
+        "intimacy": user.intimacy,
+        "registration_date": user.registration_date,
+    }
+
+    if include_sign_days:
+        days = await get_signed_days(event.user_id)
+        result["signed_days_count"] = len(days)
+        result["last_sign_date"] = days[-1] if days else "暂无签到记录"
+
+    # 返回 dict，CoreReply 会用机器人当前人设口吻向用户转述这些数据
+    return result
+```
+
+---
+
+### 4. 返回值策略及耗时工具的非阻塞设计
+
+| 返回值 | CoreReply 行为 | 适用场景 |
+| :--- | :--- | :--- |
+| `None` | 静默结束，不再二次调用主回复模型 | 工具内已自行 `await bot.send(...)` 发送图片/文件/提示，省 Token |
+| `dict` | 作为 `Tool Output` 提交回主回复模型二次生成人格化回复 | 查资料、查状态、占卜解牌、短耗时查询 |
+
+#### 长耗时工具（超过 15 秒）务必采用“非阻塞后台转交”模式
+
+CoreReply 处理单轮对话时持有会话并发锁，且用户连续发言会触发抢占取消。如果某个工具（如调用外部 CLI、批量抓取、长视频下载）动辄运行几十秒，**绝对不要在工具函数里死等到底**。
+
+参考 `run/cli_bridge/main.py` 的生产级架构模式：
+
+```python
+import asyncio
+
+async def run_heavy_job(bot, event, config, target: str):
+    """长耗时工具：后台独立执行，立刻返回受理状态，不阻塞群聊正常对话"""
+
+    async def _worker():
+        try:
+            # 1. 在后台异步执行耗时任务（脱离本轮 CoreReply 生命周期）
+            summary = await do_slow_work(target)
+            # 2. 完成后主动推送结果到原会话
+            await bot.send(event, f"✅ 后台任务已完成：\n{summary}")
+        except Exception as exc:
+            await bot.send(event, f"❌ 后台任务失败：{exc}")
+
+    asyncio.create_task(_worker(), name=f"heavy-job-{event.user_id}")
     return {
-        "user_id": event.user_id,
-        "target": target_name,
-        "coins": coin_count,
-        "wallet_status": "富得流油" if coin_count > 1000 else "穷得叮当响"
+        "status": "started_in_background",
+        "message": f"已在后台启动针对 {target} 的处理任务，完成后会自动发到群里，期间可以继续正常聊天。",
     }
 ```
 
-## 6. 运行期热刷新工具
+---
 
-如果在运行过程中动态生成或修改了工具（例如通过 `cli_bridge` 生成代码），无需重启整个机器人进程，直接调用热刷新接口即可：
+### 5. 运行期热刷新工具及全局开关管控
+
+#### 代码热刷新工具映射
+
+如果运行期间动态新增或修改了 `__init__.py` 里的工具声明，无需重启主进程，调用一次 `refresh_tools()` 即可完成 `func_map_loader.rescan()` 和 `ReplyEngine` 缓存更新：
 
 ```python
 from run.core_reply.service.reply_engine import refresh_tools
 
-# 触发全盘重新扫描 run/ 目录并无损更新内存中的工具缓存字典
 refresh_tools()
 ```
 
-底层 `func_map_loader.py` 会清空 `dynamic_imports` 并通过 `importlib.reload` 重新载入修改后的声明。
+#### 全局开关：`run/core_reply/function_control.json`
 
-## 7. 工具管控中心（`function_control.json`）
-
-将所有插件的工具描述一次性传入 System Prompt 会导致上下文与 Token 消耗膨胀，同时降低模型选择工具的准确率。为此，框架引入了全局工具管控文件 `run/core_reply/function_control.json`：
+把全部 50+ 个工具塞进每一轮 Prompt 既费 Token 又降低工具命中率。框架通过 `framework_common/framework_util/function_control.py` 读写 `run/core_reply/function_control.json`（刻意使用 `.json` 避开 `YAMLManager` 的热重载监听）：
 
 ```json
 {
   "disabled": [
-    "anime_game_service_func_collection",
-    "call_aiArtModerate",
-    "call_bangumi_search",
-    "call_character_identify",
-    "call_clear_all_history",
-    "call_delete_user_history",
-    "call_fortune",
-    "call_tts",
-    "call_user_data_query",
     "garbage_collection",
-    "get_all_speakers",
-    "operate_group_censor",
-    "parse_cloud_music",
-    "search_with_official_api"
+    "call_character_identify"
   ],
   "disabled_skills": [
     "reply-live-test"
@@ -283,8 +188,56 @@ refresh_tools()
 }
 ```
 
-工作机制：
+在 WebUI Next / Android 的 **能力调度 -> 功能开关** 中切换任意工具或 Skill，下一条消息立即生效，零重启。
 
-1. **动态过滤**：`ReplyEngine` 每次调用大模型前，都会通过 `function_control.load_disabled()` 实时比对并剔除被禁用的工具。
-2. **零重启解禁**：需要启用某个工具（如 `parse_cloud_music` 或 `call_fortune`）时，在 WebUI 中将其从 `disabled` 列表中移除即可在下一轮对话生效。
-3. **默认精简高开销工具**：默认配置已禁用 `garbage_collection`（低频维护）、`call_character_identify`（高开销图像识别）等工具，以降低日常对话的 Token 消耗。
+---
+
+## 第二部分：编写 CoreReply Skills（`skills/<name>/SKILL.md`）
+
+从最新版本起，CoreReply 内置了 `SkillLoader`（`run/core_reply/service/skill_loader.py`），支持按标准 **Agent Skill** 结构扩展机器人知识及操作手册，而无需改动 Python 代码。
+
+### 1. 目录结构
+
+在项目根目录的 `skills/` 下新建文件夹（路径可在 `run/core_reply/config.yaml` 的 `skills.skills_dir` 修改）：
+
+```text
+skills/
+└── server-ops-guide/
+    ├── SKILL.md            # 必需：YAML frontmatter + Markdown 技能说明
+    ├── references/         # 可选：补充手册，模型可按需调 read_skill_file 读取
+    │   └── error-codes.md
+    └── scripts/            # 可选：辅助脚本（默认禁用，需在配置显式开启）
+        └── check_health.py
+```
+
+### 2. 编写 `SKILL.md`
+
+必须以 YAML frontmatter 开头，且至少包含 `name` 和 `description`：
+
+```markdown
+---
+name: server-ops-guide
+description: 协助群友排查服务器端口占用、Nginx 502 及常见 Docker 网络故障的标准诊断流程。
+---
+
+# 服务器故障诊断技能
+
+当用户询问 502 Bad Gateway、端口被占用或容器连不上宿主机时，按以下步骤引导排查：
+
+1. 先询问操作系统及部署方式（Docker 还是裸机）。
+2. 如果用户提供具体错误码，使用 `read_skill_file` 读取 `references/error-codes.md` 对照解释，不要臆造。
+3. 给出可直接复制执行的只读诊断命令，避免直接给出破坏性清理命令。
+```
+
+### 3. Skills 加载及安全控制机制
+
+- **按需加载省 Token**：CoreReply 默认只把可见 Skill 的 `name` 和 `description` 摘要目录注入上下文；只有当当前问题明显匹配时，模型才会调用内置工具 `load_skill` 拉取完整 `SKILL.md`，需要查阅参考资料时调用 `read_skill_file`。
+- **热扫描生效**：`SkillLoader` 默认每 10 秒检查一次 `SKILL.md` 的修改时间，新增或改完 Markdown 保存后自动生效。
+- **脚本安全红线**：`run_skill_script` 在配置项 `skills.allow_script_execution` 中**默认关闭（`false`）**，且仅允许白名单后缀（默认仅 `.py`）并以非 shell 方式运行、带超时限制。除非你在私有环境明确信任脚本内容，否则保持关闭。
+- **单技能开关**：在 WebUI Next **功能开关** 页面可直接禁用/启用任意 Skill，状态保存在 `function_control.json` 的 `disabled_skills` 字段中。
+
+---
+
+## 下一课
+
+学完插件框架和 AI 能力扩展后，我们用一节完整实战把所有知识点串起来：[进阶实战：使用内置 ComfyUI 客户端开发生图插件](/docs/framework/comfyui-practice)。

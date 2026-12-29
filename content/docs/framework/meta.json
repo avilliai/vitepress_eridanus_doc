@@ -3,12 +3,14 @@
   "pages": [
     "index",
     "structure",
+    "first-plugin",
+    "messages-events",
     "config",
     "lifecycle",
-    "messages-events",
+    "database-scheduler",
     "function-calling",
-    "first-plugin",
     "comfyui-practice",
+    "agent-guide",
     "common"
   ]
 }
