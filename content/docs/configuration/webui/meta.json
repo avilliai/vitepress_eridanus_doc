@@ -1,7 +1,8 @@
 {
-  "title": "WebUI 控制台",
+  "title": "WebUI / Android 客户端",
   "pages": [
     "intro",
-    "first-use"
+    "first-use",
+    "android"
   ]
 }

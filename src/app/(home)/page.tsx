@@ -6,6 +6,7 @@ import {
   Gamepad2,
   Blocks,
   Monitor,
+  Smartphone,
   Terminal,
   ArrowRight,
 } from 'lucide-react';
@@ -48,6 +49,12 @@ const features = [
     href: '/docs/configuration/acg/bangumi',
   },
   {
+    icon: Smartphone,
+    title: 'Android 移动控制台',
+    desc: '基于 Jetpack Compose 重构，对齐 WebUI Next 全套能力（总览、WebQQ、CLI、配置中心），并保留全局悬浮球及离线屏幕 OCR。',
+    href: '/docs/configuration/webui/android',
+  },
+  {
     icon: Blocks,
     title: 'OneBot v11 / Milky 双协议 & SDK',
     desc: '原生兼容 OneBot v11 及 Milky 协议端，提供高度解耦的 Framework 事件总线及轻量化 developTools 异步 SDK。',
@@ -84,6 +91,12 @@ export default function HomePage() {
             className="inline-flex items-center gap-2 rounded-lg border border-fd-border/80 bg-fd-secondary/65 px-5 py-2.5 text-sm font-medium text-fd-secondary-foreground backdrop-blur-[2px] transition hover:bg-fd-accent/80"
           >
             WebUI Next
+          </Link>
+          <Link
+            href="/docs/configuration/webui/android"
+            className="inline-flex items-center gap-2 rounded-lg border border-fd-border/80 bg-fd-background/55 px-5 py-2.5 text-sm font-medium text-fd-foreground backdrop-blur-[2px] transition hover:bg-fd-accent/80"
+          >
+            Android 端
           </Link>
           <Link
             href="/docs/configuration"
@@ -123,30 +136,33 @@ export default function HomePage() {
         })}
       </section>
 
-      {features[6] && (
-        <section className="mt-5">
-          <Link
-            href={features[6].href}
-            className="group flex flex-col items-start justify-between gap-4 rounded-xl border border-fd-border/75 bg-fd-card/42 p-6 backdrop-blur-[2px] transition hover:border-fd-foreground/35 hover:bg-fd-card/65 sm:flex-row sm:items-center dark:bg-fd-card/46 dark:hover:bg-fd-card/70"
-          >
-            <div className="flex items-start gap-4">
-              <div className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg bg-fd-secondary/75 text-fd-foreground">
-                <Blocks className="size-5" />
-              </div>
-              <div>
-                <h2 className="text-base font-semibold text-fd-foreground">
-                  {features[6].title}
-                </h2>
-                <p className="mt-1 text-sm leading-relaxed text-fd-muted-foreground">
-                  {features[6].desc}
-                </p>
-              </div>
-            </div>
-            <span className="inline-flex shrink-0 items-center gap-1 text-sm font-medium text-fd-foreground">
-              查看 SDK
-              <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
-            </span>
-          </Link>
+      {features.length > 6 && (
+        <section className="mt-5 grid gap-5 md:grid-cols-2">
+          {features.slice(6).map((item) => {
+            const Icon = item.icon;
+            return (
+              <Link
+                key={item.title}
+                href={item.href}
+                className="group flex flex-col items-start justify-between gap-4 rounded-xl border border-fd-border/75 bg-fd-card/42 p-6 backdrop-blur-[2px] transition hover:border-fd-foreground/35 hover:bg-fd-card/65 sm:flex-row sm:items-center dark:bg-fd-card/46 dark:hover:bg-fd-card/70"
+              >
+                <div className="flex items-start gap-4">
+                  <div className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg bg-fd-secondary/75 text-fd-foreground">
+                    <Icon className="size-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-base font-semibold text-fd-foreground">
+                      {item.title}
+                    </h2>
+                    <p className="mt-1 text-sm leading-relaxed text-fd-muted-foreground">
+                      {item.desc}
+                    </p>
+                  </div>
+                </div>
+                <ArrowRight className="size-4 shrink-0 text-fd-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-fd-foreground" />
+              </Link>
+            );
+          })}
         </section>
       )}
     </main>
