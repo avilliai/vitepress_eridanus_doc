@@ -40,17 +40,19 @@ winget install OpenJS.NodeJS.LTS
 
 ## 二、更新失败 / 配置合并
 
-Eridanus 自带配置合并脚本 `tool.py`，更新时会自动把旧配置备份为 `.bak`，只补入新版本增加的字段，你改过的 Key 和开关都会保留。
+Eridanus 自带配置快照和智能合并逻辑（不要自己直接 `git pull` 或拿旧 YAML 覆盖新版，否则很容易冲突或丢失新版本新增的配置项）：
 
-- **Windows**：直接双击根目录的 `更新脚本.bat`。
-- **Linux**：
+- **WebUI 一键更新（最推荐）**：打开 WebUI 左侧「**系统运维**」→ 选更新源（海外选 GitHub，国内选 GitCode）→ 点「**执行智能更新**」，会自动备份快照并合并新旧配置字段。
+- **Windows**：直接双击根目录的 `更新脚本.bat`（或运行 `python tool.py` 选 `2`）。
+- **Linux**：直接跑 `tool.py` 选 `2`（不要先手动敲 `git pull`），跑完补装依赖再重启服务：
   ```bash
   cd /opt/Eridanus
   source .venv/bin/activate
-  git pull
-  python tool.py
+  python tool.py        # 选 [2] 更新 bot 代码，国内源选 1 (GitCode)
+  pip install -r requirements.txt
   sudo systemctl restart eridanus
   ```
+- **Docker / 跨机器重装**：不要直接挂载或覆盖旧 YAML，更新前在 WebUI「**系统运维 → 导出 ZIP**」，换完新容器或新环境后再点「**导入 ZIP**」自动智能合并，详见 [Docker 容器部署](/docs/getting-started/docker)。
 
 ---
 
@@ -83,16 +85,14 @@ git_update_source: 1
 
 报错：`error: Your local changes to the following files would be overwritten by merge...`
 
-- 想保留自己的代码改动：
+这通常是因为你在仓库里手动敲了 `git pull`，而本地的 YAML 配置文件已经被修改过。**不要直接敲 `git reset --hard`（会把你改过的配置全部清空！）**，按下面任一种方式解决：
+
+- **最推荐**：不要手动 `git pull`，直接运行 `python tool.py` 选 `2`（或在 WebUI「系统运维」点「执行智能更新」），脚本会自动先给配置打快照再完成拉取和字段合并。
+- **确实改了源码想保留**：
   ```bash
   git stash
   git pull
   git stash pop
-  ```
-- 不需要保留本地源码改动，直接覆盖：
-  ```bash
-  git reset --hard HEAD
-  git pull
   ```
 
 ---

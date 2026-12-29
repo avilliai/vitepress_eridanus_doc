@@ -1,33 +1,38 @@
 ---
 title: Linux 环境部署
-description: 在 Ubuntu / Debian 服务器上部署 Eridanus 并配置 systemd 后台守护
+description: 在 Ubuntu / Debian 服务器上一站式部署 Eridanus，含国内加速源、systemd 守护及安全的智能更新和配置迁移方案
 ---
 
-以 **Ubuntu 22.04 LTS / Debian 12** 为例，下面走一遍从装系统依赖到 `systemd` 后台常驻的完整流程。
+如果你打算把机器人丢在 Linux 云服务器、NAS 或工控机上 24 小时挂机，下面以 **Ubuntu 22.04 LTS / Debian 12** 为例，把所有命令按顺序一次性给齐，直接照着复制粘贴就能跑起来。
 
-## 1. 安装系统依赖
+<Callout type="info" title="不想折腾环境？">
+如果服务器支持 Docker，也可以直接看 [Docker 容器部署](/docs/getting-started/docker)，省去手动装依赖的步骤。直接装在 Linux 宿主机的好处是改代码、调本机 Codex / Claude CLI 助手以及日常热更新都更顺手。
+</Callout>
 
-很多云服务器的最小化镜像里缺 Node.js、FFmpeg 和中文字体——缺了它们，视频解析会报错，语音发不出去，机器人画出来的图汉字全变成方块。先把这些打底工具装好：
+---
+
+## 1. 一次性装好系统基础依赖
+
+云服务器最小化镜像经常缺 Redis、FFmpeg、Node.js 和中文字体——缺了 Redis 缓存会报错、缺了 FFmpeg 语音发不出去、缺了中文字体画出来的图全是方块。先把这些打底依赖一次装齐：
 
 ```bash
 sudo apt update && sudo apt install -y \
-    git curl wget ffmpeg \
+    git curl wget ffmpeg redis-server \
     nodejs npm \
     build-essential libffi-dev \
     python3 python3-venv python3-pip \
     fonts-noto-cjk fonts-wqy-microhei fonts-wqy-zenhei \
-    libcairo2 libjpeg-dev zlib1g-dev
+    libcairo2 libjpeg-dev zlib1g-dev libzbar0
+
+# 启动 Redis 并设为开机自启
+sudo systemctl enable --now redis-server
+
+# 顺手检查一下关键组件版本
+python3 --version && node -v && ffmpeg -version | head -n 1
 ```
 
-检查一下版本：
-
-```bash
-node -v
-ffmpeg -version
-```
-
-<Callout type="info" title="Node.js 版本过低时">
-如果系统源里的 Node 低于 v18，可以用 NodeSource 装 v20 LTS：
+<Callout type="info" title="系统自带的 Node.js 低于 v18 时">
+部分链接解析和脚本依赖较新版本 Node，如果上面 `node -v` 显示低于 `v18`，跑下面两行升到 Node 20 LTS：
 
 ```bash
 curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
@@ -35,68 +40,86 @@ sudo apt install -y nodejs
 ```
 </Callout>
 
-## 2. 部署协议端
+---
 
-<Callout type="warn" title="协议端现状">
-SnowLuma、NapCat、LLOneBot 等已陆续停更或删库。如果没有现成安装包，可以使用 [Nadir](https://nadir-docs.vercel.app) 或按 [qsign 签名服务](/docs/getting-started/qsign) 文档搭配 Yogurt 运行。
-</Callout>
+## 2. 拉取源码、换国内源并安装 Python 依赖
 
-如果你已经有 SnowLuma 或 NapCat：
-- 启动并扫码登录 QQ；
-- 配置 **正向 WebSocket 服务**，监听地址 `127.0.0.1`，端口 `3001`，Token 留空。
+统一装到 `/opt/Eridanus` 目录下（方便后面的后台服务直接照抄）。按服务器所在网络选下面其中一段整块复制：
 
-## 3. 拉取源码并配置 Python
-
-建议放到 `/opt/Eridanus` 或用户目录下：
+### 国内服务器（走 GitCode 镜像 + 清华 PyPI 源，推荐）
 
 ```bash
-git clone --depth 1 https://github.com/avilliai/Eridanus.git
-cd Eridanus
+sudo mkdir -p /opt/Eridanus && sudo chown -R "$USER:$USER" /opt/Eridanus
+git clone --depth 1 https://gitcode.com/faasf/Eridanus.git /opt/Eridanus
+cd /opt/Eridanus
+
+python3 -m venv .venv
+source .venv/bin/activate
+
+# 先切清华国内源升级 pip，再写入虚拟环境配置，以后补装依赖也不用再手动加 -i
+pip install --upgrade pip -i https://pypi.tuna.tsinghua.edu.cn/simple
+pip config set --site global.index-url https://pypi.tuna.tsinghua.edu.cn/simple
+pip install -r requirements.txt
+```
+
+### 海外服务器（直连 GitHub 官方源）
+
+```bash
+sudo mkdir -p /opt/Eridanus && sudo chown -R "$USER:$USER" /opt/Eridanus
+git clone --depth 1 https://github.com/AOrbitron/Eridanus.git /opt/Eridanus
+cd /opt/Eridanus
 
 python3 -m venv .venv
 source .venv/bin/activate
 
 pip install --upgrade pip
-pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
+pip install -r requirements.txt
 ```
 
-## 4. 改配置并试跑
+<Callout type="info" title="Python 版本提示">
+推荐使用 **Python 3.10 ~ 3.12**（Ubuntu 22.04 默认 3.10、Debian 12 默认 3.11、Ubuntu 24.04 默认 3.12，都能直接用）。
+</Callout>
 
-编辑 `run/common_config/basic_config.yaml`：
+---
+
+## 3. 准备好 QQ 协议端并试跑一次
+
+<Callout type="warn" title="还没有 QQ 协议端？">
+SnowLuma、NapCat、LLOneBot 等已陆续停更或删库。如果没有现成安装包，推荐按 [qsign 签名服务](/docs/getting-started/qsign) 文档搭配 **Yogurt（Milky 协议，默认端口 `3002`）** 运行，或使用 [Nadir](https://nadir-docs.vercel.app)。
+</Callout>
+
+如果你手头已经有 OneBot v11 协议端，启动扫码登录 QQ 并开启 **正向 WebSocket 服务**（默认 `127.0.0.1:3001`，Token 留空）。
+
+接着先在前台把 Eridanus 跑起来试一下：
 
 ```bash
-nano run/common_config/basic_config.yaml
-```
-
-把 `master.id` 改成你自己的 QQ 号：
-
-```yaml
-master:
-  name: "管理员"
-  id: 1840094972
-```
-
-先在前台跑一次，确认能连上 `ws://127.0.0.1:3001` 且没有报错：
-
-```bash
+cd /opt/Eridanus
 source .venv/bin/activate
 python main.py
 ```
 
-确认正常后按 `Ctrl + C` 退出。
+看到控制台提示 `WebUI 服务启动中` 后，不用手抠 YAML，直接在浏览器打开 **`http://<你的服务器IP>:5007`**（云服务器记得去控制台安全组/防火墙放行 TCP `5007` 端口）：
 
-## 5. 配置 systemd 后台守护
+1. 用初始账号密码 `eridanus` / `eridanus` 登录，按提示先改掉默认密码；
+2. 进入左侧「**系统配置 → 配置中心**」，选 **`基础配置.basic_config`**；
+3. 把 `master.id` 改成你自己的 QQ 号，按你用的协议端填好 `protocol`（Yogurt 选 `milky`，OneBot 选 `onebot_v11`），点「**保存配置**」；
+4. 回到终端按 `Ctrl + C` 先停掉前台进程，准备切到后台常驻。
 
-新建 `/etc/systemd/system/eridanus.service`：
+---
 
-```ini
+## 4. 一键配置 systemd 后台 24 小时守护
+
+不用手动开 `nano` 敲配置，直接整段复制下面命令（`$(whoami)` 会自动填你当前用户名），一键写好服务文件、启动机器人并设为开机自启：
+
+```bash
+sudo tee /etc/systemd/system/eridanus.service <<EOF
 [Unit]
 Description=Eridanus Bot Service
-After=network.target
+After=network.target redis-server.service
 
 [Service]
 Type=simple
-User=root
+User=$(whoami)
 WorkingDirectory=/opt/Eridanus
 ExecStart=/opt/Eridanus/.venv/bin/python /opt/Eridanus/main.py
 Restart=always
@@ -106,30 +129,92 @@ Environment="LANG=C.UTF-8"
 
 [Install]
 WantedBy=multi-user.target
-```
+EOF
 
-<Callout type="info">
-如果你把代码放在了别的目录（比如 `/home/ubuntu/Eridanus`），记得把 `WorkingDirectory` 和 `ExecStart` 里的路径一起改掉。
-</Callout>
-
-启动并设为开机自启：
-
-```bash
 sudo systemctl daemon-reload
 sudo systemctl enable --now eridanus
+```
 
-# 看实时日志
+看一眼实时日志确认正常连上协议端（按 `Ctrl + C` 退出查看，后台服务不会停）：
+
+```bash
 sudo journalctl -u eridanus -f -o cat
 ```
 
-## 6. 日常更新
+---
 
-项目自带配置合并脚本 `tool.py`，更新时会自动把原有配置备份成 `.bak` 并合并新字段，不会把你填好的 Key 覆盖掉：
+## 5. 日常更新和配置迁移（别直接 `git pull` 或覆盖 YAML！）
+
+<Callout type="warn" title="为什么不要自己直接 git pull 或拷贝覆盖配置文件？">
+1. 本地改过 `basic_config.yaml` 等配置后，直接敲 `git pull` 很容易因为文件冲突拉不下来；
+2. 如果你图省事，重新拉一份代码再把旧的 YAML 文件直接拷过去覆盖新版，**百分百会把新版本新增的配置项盖没**，导致缺字段报错或功能异常。
+
+Eridanus 已经自带了**快照保护 + 智能配置合并**，日常更新和换服务器迁移请直接用下面三种官方方式，新旧配置字段都能稳稳保住。
+</Callout>
+
+### 方式一（最省心，推荐）：在 WebUI 里一键智能更新
+
+1. 打开 WebUI → 左侧「**系统运维**」；
+2. 在「**Git 智能拉取更新**」下拉框里挑一个适合你的源（海外默认 `首选 · GitHub 官方源`，国内直接切 `次选 · GitCode 镜像源`）；
+3. 点击「**执行智能更新**」。系统会自动先给全部配置打保护快照 → 拉取最新代码 → 把你的旧配置值智能合并到新版 YAML 模板（保留新版本全部新字段和注释）。
+4. 更新完成后，如果新版本加了 Python 依赖，在终端顺手补装并重启一下服务即可：
+
+```bash
+cd /opt/Eridanus
+.venv/bin/pip install -r requirements.txt
+sudo systemctl restart eridanus
+```
+
+### 方式二（终端命令行）：直接运行 `tool.py` 自动更新
+
+不用自己先敲 `git pull`，直接跑内置维护脚本：
 
 ```bash
 cd /opt/Eridanus
 source .venv/bin/activate
-git pull
 python tool.py
+```
+
+按屏幕菜单提示输入 **`2`**（更新 bot 代码）→ 选更新源（**`0`** 为 GitHub 官方源，**`1`** 为 GitCode 国内镜像源）。脚本会自动备份配置快照、处理冲突并智能合并新旧 YAML 字段。
+
+跑完退出后补装依赖并重启服务：
+
+```bash
+cd /opt/Eridanus
+.venv/bin/pip install -r requirements.txt
 sudo systemctl restart eridanus
+```
+
+### 方式三（换服务器 / 重装迁移）：用自带的「导出 / 导入」功能
+
+如果你要换一台新服务器，或者重新 `git clone` 了一份干净的新版代码，**不要手动复制覆盖 YAML 文件**，用自带的导出/导入来做智能合并：
+
+- **WebUI 方式（最方便）**：
+  1. 在旧机器 WebUI 的「**系统运维 → 导出 ZIP**」（或「**配置中心 → 导出**」）下载完整配置包；
+  2. 新机器按前面第 1~3 步跑起来后，进新机器 WebUI 点「**导入 ZIP**」上传压缩包，系统会自动把旧值合并进新版模板且保留全部新配置项；
+  3. 想保留聊天记忆、用户档案、人设卡和数据库，把旧机器的 `/opt/Eridanus/data/` 目录拷到新机器同名位置，最后执行 `sudo systemctl restart eridanus`。
+- **纯命令行方式（不方便开网页时）**：
+  1. 旧机器执行 `cd /opt/Eridanus && .venv/bin/python tool.py`，选 **`7`**（导出配置文件），会在根目录生成 `old_yamls/` 文件夹；
+  2. 把 `old_yamls/`（以及需要保留数据的 `data/`）传到新机器 `/opt/Eridanus/` 根目录；
+  3. 在新机器执行 `cd /opt/Eridanus && .venv/bin/python tool.py`，选 **`8`**（导入配置文件），自动合并到新版配置模板后重启服务即可。
+
+---
+
+## 6. 日常运维命令速查
+
+```bash
+# 查看机器人运行状态
+sudo systemctl status eridanus
+
+# 重启机器人（改完基础配置或更新代码后执行）
+sudo systemctl restart eridanus
+
+# 停止机器人
+sudo systemctl stop eridanus
+
+# 实时追踪日志（Ctrl+C 退出查看）
+sudo journalctl -u eridanus -f -o cat
+
+# 查看最近 100 行历史日志
+sudo journalctl -u eridanus -n 100 --no-pager
 ```

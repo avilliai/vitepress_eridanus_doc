@@ -1,48 +1,59 @@
 ---
 title: Docker 容器部署
-description: 使用 Docker 与 Docker Compose 快速部署 Eridanus，含国内加速、持久化配置与协议端连接指南
+description: 一站式 Docker / Docker Compose 部署指南，含国内镜像加速、一键启动命令及自带配置导出导入的安全更新方案
 ---
 
-如果你不想在宿主机折腾 Python 版本、Node.js、FFmpeg 和编译依赖，直接用 Docker 跑是最省心的方案。官方镜像已经预装了 **Python 3.11、Node.js 22、FFmpeg** 以及全部核心依赖，开箱即用。
+不想在服务器上折腾 Python 版本、Node.js、FFmpeg、Redis 和一堆编译依赖？直接用 Docker 跑最省心。官方镜像已经把 **Python 3.11、Node.js 22、FFmpeg** 和全部运行依赖打好包了，照着下面一步步复制命令就能跑起来。
 
-<Callout type="info" title="镜像信息">
-- **Docker Hub 镜像**：`laisizhe112/eridanus:latest`
-- **默认端口**：`5007`（WebUI 管理台，初始账号密码均为 `eridanus`）
-- **内置时区**：`Asia/Shanghai`
+<Callout type="info" title="开跑前先知道这三件事">
+- **官方镜像**：`laisizhe112/eridanus:latest`（内置时区 `Asia/Shanghai`）
+- **控制台端口**：`5007`（WebUI 初始账号密码都是小写的 `eridanus`，首次登录会要求改掉默认密码）
+- **重要原则**：**千万别把旧版 YAML 配置文件直接挂载或覆盖到容器里**，更新版本时一律用 Eridanus 自带的「**导出 ZIP / 导入 ZIP**」功能做智能合并，后面第四步会详细讲怎么点。
 </Callout>
 
-## 1. 安装 Docker 与 Docker Compose
+---
 
-- **Linux（Ubuntu / Debian）**：
-  ```bash
-  sudo apt update && sudo apt install -y docker.io docker-compose-v2
-  sudo systemctl enable --now docker
-  ```
-- **Windows / macOS**：直接安装 [Docker Desktop](https://www.docker.com/products/docker-desktop/)。
+## 1. 装好 Docker 并配国内镜像加速
 
-确认安装成功：
+以 **Ubuntu / Debian** 云服务器为例，直接整段复制运行即可装好 Docker 和 Docker Compose：
 
 ```bash
-docker --version
-docker compose version
+sudo apt update && sudo apt install -y docker.io docker-compose-v2
+sudo systemctl enable --now docker
+docker --version && docker compose version
 ```
+
+如果你用的是 **国内服务器**，直连 Docker Hub 大概率会超时，顺手执行下面这段一键配置国内镜像加速源（海外服务器可以跳过这一步）：
+
+```bash
+sudo mkdir -p /etc/docker
+sudo tee /etc/docker/daemon.json <<'EOF'
+{
+  "registry-mirrors": [
+    "https://docker.1ms.run",
+    "https://docker.xuanyuan.me"
+  ]
+}
+EOF
+sudo systemctl daemon-reload && sudo systemctl restart docker
+```
+
+<Callout type="info" title="Windows / macOS 用户">
+直接安装 [Docker Desktop](https://www.docker.com/products/docker-desktop/) 即可；国内网络拉镜像慢的话，打开 Docker Desktop 的 **Settings → Docker Engine**，把上面的 `"registry-mirrors"` 字段加进去点 **Apply & Restart**。
+</Callout>
 
 ---
 
-## 2. 方式一：Docker Compose 快速部署（推荐）
+## 2. 一键创建编排文件并启动
 
-Eridanus 在容器内会自动连接名为 `redis` 的 Redis 服务用于缓存，因此推荐用 Compose 把 `eridanus` 和 `redis` 一起拉起。
+Eridanus 在容器里会自动连接同网络下名为 `redis` 的 Redis 服务来做缓存，所以直接用 Docker Compose 把 `eridanus` 和 `redis` 一起拉起来。
 
-新建一个工作目录并创建 `docker-compose.yml`：
+整段复制下面命令，自动建目录、生成 `docker-compose.yml` 并后台启动：
 
 ```bash
 mkdir -p ~/eridanus-docker && cd ~/eridanus-docker
-nano docker-compose.yml
-```
 
-填入以下内容：
-
-```yaml
+cat <<'EOF' > docker-compose.yml
 services:
   redis:
     image: redis:alpine
@@ -67,6 +78,7 @@ services:
     networks:
       - qqbot-net
     volumes:
+      # 持久化数据库、聊天记忆、人设卡、表情包和日志；配置文件不要挂载，走第四步的导出/导入
       - ./data:/app/Eridanus/data:rw
       - ./log:/app/Eridanus/log:rw
     environment:
@@ -75,70 +87,48 @@ services:
 networks:
   qqbot-net:
     driver: bridge
-```
+EOF
 
-<Callout type="info" title="国内服务器拉取镜像加速">
-如果服务器直连 Docker Hub 较慢或超时，可以使用国内镜像代理前缀，例如把 `image` 临时改为：
-- `docker.1ms.run/laisizhe112/eridanus:latest`
-- `docker.1ms.run/library/redis:alpine`
-
-或者在 `/etc/docker/daemon.json` 中统一配置 `registry-mirrors` 后执行 `sudo systemctl restart docker`，即可直接拉取原镜像名。
-</Callout>
-
-启动服务并查看日志：
-
-```bash
-docker compose up -d
-docker compose logs -f eridanus
-```
-
-看到 `WebUI 服务启动中` 和 `✅ Redis 连接成功` 后，浏览器打开 `http://<服务器IP>:5007` 即可进入 WebUI（默认账号密码均为 `eridanus`，云服务器记得在安全组放行 `5007` 端口）。
-
----
-
-## 3. 持久化配置文件（推荐）
-
-上面的 `docker-compose.yml` 已经持久化了 `data/`（数据库、图片、语音缓存、记忆库）和 `log/`。但如果你后面要拉取新镜像重建容器，直接写在容器内部的 `basic_config.yaml` 会被重置。
-
-建议首次启动后，把初始基础配置拷出来挂到宿主机：
-
-```bash
-mkdir -p ./config
-docker cp eridanus:/app/Eridanus/run/common_config/basic_config.yaml ./config/basic_config.yaml
-```
-
-然后在 `docker-compose.yml` 的 `eridanus.volumes` 中加上一行：
-
-```yaml
-    volumes:
-      - ./data:/app/Eridanus/data:rw
-      - ./log:/app/Eridanus/log:rw
-      - ./config/basic_config.yaml:/app/Eridanus/run/common_config/basic_config.yaml:rw
-```
-
-保存后重新应用配置：
-
-```bash
 docker compose up -d
 ```
 
-<Callout type="warn" title="不要挂载不存在的单文件">
-一定要先用 `docker cp` 把 `basic_config.yaml` 拷出来，再加挂载项。如果宿主机对应路径还不存在就直接 `up -d`，Docker 会自动建一个同名**文件夹**导致启动报错。
+<Callout type="warn" title="如果这一步仍然提示拉取镜像超时怎么办？">
+没配 `daemon.json` 或者节点抽风时，直接执行下面这一行把 `docker-compose.yml` 里的镜像显式切到国内加速前缀，再重新 `up -d` 就行：
+
+```bash
+cd ~/eridanus-docker
+sed -i 's|image: redis:alpine|image: docker.1ms.run/library/redis:alpine|g; s|image: laisizhe112/eridanus:latest|image: docker.1ms.run/laisizhe112/eridanus:latest|g' docker-compose.yml
+docker compose up -d
+```
 </Callout>
+
+跑起来后看一下实时日志（按 `Ctrl + C` 退出看日志，不会停掉机器人）：
+
+```bash
+cd ~/eridanus-docker && docker compose logs -f eridanus
+```
+
+看到 `WebUI 服务启动中` 后，在浏览器打开 **`http://<你的服务器IP>:5007`**（云服务器记得在控制台安全组/防火墙放行 TCP `5007` 端口）：
+
+1. 用默认账号密码 `eridanus` / `eridanus` 登录；
+2. 按提示把默认密码改成你自己的新密码；
+3. 接下来所有配置都可以直接在网页里改，不用进容器里瞎折腾文件。
 
 ---
 
-## 4. 连接 QQ 协议端（OneBot v11 / Milky）
+## 3. 在 WebUI 里配置主人 QQ 和 QQ 协议端
 
-<Callout type="warn" title="容器内不要填 127.0.0.1">
-在 Docker 容器里，`127.0.0.1` 指向的是容器自己，而不是宿主机。
+进入 WebUI 左侧「**系统配置 → 配置中心**」，顶部下拉框选择 **`基础配置.basic_config`**，先把 `master.id` 改成你自己的 QQ 号，再配置协议端连接。
+
+<Callout type="warn" title="容器里千万不要填 127.0.0.1">
+在 Docker 容器里，`127.0.0.1` 指的是**容器自己**，连不到宿主机上的 QQ 协议端！按你协议端跑在哪选下面对应的一种填法：
 </Callout>
 
-### 情况 A：协议端跑在宿主机上（例如 Yogurt / Nadir）
+### 情况 A：协议端跑在宿主机上（比如 Yogurt / Nadir / SnowLuma）
 
-推荐按 [qsign 签名服务](/docs/getting-started/qsign) 文档在宿主机运行 Yogurt（监听 `0.0.0.0:3002`）或 OneBot 协议端（监听 `0.0.0.0:3001`），然后在 WebUI 或 `./config/basic_config.yaml` 中使用 `host.docker.internal` 连接：
+推荐按 [qsign 签名服务](/docs/getting-started/qsign) 文档在宿主机跑起 Yogurt（Milky 协议，监听 `0.0.0.0:3002`）或 OneBot 协议端（监听 `0.0.0.0:3001`），然后在 WebUI 的 `basic_config` 里把地址改成 `host.docker.internal`：
 
-- **Milky（Yogurt）示例**：
+- **Milky（Yogurt）填法**：
   ```yaml
   protocol:
     type: "milky"
@@ -150,7 +140,7 @@ docker compose up -d
         api_timeout: 60
         event_ws_url: "ws://host.docker.internal:3002/event"
   ```
-- **OneBot v11 示例**：
+- **OneBot v11 填法**：
   ```yaml
   protocol:
     type: "onebot_v11"
@@ -162,71 +152,114 @@ docker compose up -d
         url: "ws://host.docker.internal:3001"
   ```
 
-<Callout type="info" title="Linux 防火墙注意">
-如果宿主机开启了 `ufw` / `firewalld`，需要放行来自 Docker 网桥（如 `docker0` / `br-*`）对宿主机 `3001` 或 `3002` 端口的访问，且协议端监听地址不要只绑 `127.0.0.1`，应设为 `0.0.0.0`。
+<Callout type="info" title="Linux 宿主机防火墙提示">
+1. 宿主机上的协议端监听地址别只填 `127.0.0.1`，要改成 `0.0.0.0`（或 Docker 网桥 IP），否则容器连不上；
+2. 如果宿主机开了 `ufw` 防火墙，放行一下 Docker 网段访问协议端口（例如 `3002`）：
+   ```bash
+   sudo ufw allow from 172.16.0.0/12 to any port 3002 proto tcp
+   ```
 </Callout>
 
-### 情况 B：协议端也在同一个 Docker Compose 网络中
+### 情况 B：协议端也在同一个 Docker Compose 网络里
 
-如果你在同一份 `docker-compose.yml` 里加入了协议端容器（例如服务名为 `napcat` 且都在 `qqbot-net` 网络下），直接填写容器服务名即可：
+如果你把协议端容器也写进了同一份 `docker-compose.yml`（比如服务名是 `napcat`，并且也在 `qqbot-net` 网络下），直接填服务名就行：
 
 ```yaml
 url: "ws://napcat:3001"
 ```
 
-修改 `master.id`（主人 QQ 号）和协议端配置后，重启容器使其生效：
+在 WebUI 里点「**保存配置**」后，重启一下 `eridanus` 容器让新协议配置生效：
 
 ```bash
-docker compose restart eridanus
+cd ~/eridanus-docker && docker compose restart eridanus
 ```
 
-更多配置项可参考 [基础配置中心](/docs/configuration/basic-config) 与 [WebUI 上手指南](/docs/configuration/webui/first-use)。
+更多模型、人设和插件参数可以看 [基础配置中心](/docs/configuration/basic-config) 和 [WebUI 上手指南](/docs/configuration/webui/first-use)。
 
 ---
 
-## 5. 方式二：从源码自行构建镜像
+## 4. 安全更新镜像及配置迁移（重点！）
 
-如果你二次开发了插件、改了源码，或者想本地打包自己的镜像，可以直接使用仓库根目录的 `dockerfile` 和 `docker-compose-build.yml`：
+<Callout type="warn" title="为什么不要挂载或直接覆盖旧 YAML 配置文件？">
+Eridanus 更新很频繁，几乎每次发版都会在 `basic_config.yaml` 或 `core_reply` 等插件配置里**新增配置项**。  
+如果你把旧版 `basic_config.yaml` 挂载进容器，或者拿旧文件直接覆盖新文件，**新版本新增的字段会被旧文件彻底挡掉，百分百导致缺配置项报错**；而且只挂一两个文件还会漏掉其余几十个插件的配置。
 
-```bash
-git clone --depth 1 https://github.com/AOrbitron/Eridanus.git
-cd Eridanus
-docker compose -f docker-compose-build.yml up -d --build
-```
+正确做法是使用 Eridanus **内置的配置导出 / 导入功能**：导入时系统会自动把你的旧值**按字段智能合并**进新版配置模板，既保留你填好的 API Key、主人 QQ、群开关，又完整保留新版本新增的全部配置项和注释！
+</Callout>
 
-也可以只单独构建镜像：
+每次更新到最新镜像，照着下面四步走就行（耗时不到一分钟）：
 
-```bash
-docker build -f dockerfile -t eridanus:custom .
-```
+### 第 1 步：更新前先在 WebUI 导出配置包
 
----
+打开 WebUI → 左侧「**系统运维**」→ 在「配置文件整包迁移」卡片里点「**导出 ZIP**」（或者在「**配置中心**」顶部点「**导出**」），把当前所有插件的配置打包下载到电脑本地。
 
-## 6. 日常更新与常用运维命令
+### 第 2 步：拉取最新镜像并重建容器
 
-### 更新到最新镜像
+宿主机上的 `./data` 目录存着全部数据库、聊天记忆、RAG 向量、人设卡和 Mface 表情包，重建容器不会碰这些数据：
 
 ```bash
 cd ~/eridanus-docker
 docker compose pull
 docker compose up -d
+docker image prune -f
 ```
 
-### 常用命令速查
+### 第 3 步：进新容器 WebUI 一键导入合并
+
+1. 浏览器重新打开 `http://<你的服务器IP>:5007`（重建容器后 WebUI 登录密码会恢复成初始的 `eridanus`，按提示重新设一次密码进去即可）。
+2. 点左侧「**系统运维**」→「**导入 ZIP**」（或在「**配置中心**」顶部点「**导入**」），选中刚才下载的 `.zip` 文件。
+3. 看到提示「导入成功」后，系统就已经把你的所有旧配置安全合并进新版模板了。
+
+### 第 4 步：重启容器让新配置生效
 
 ```bash
-# 查看容器运行状态
-docker compose ps
+cd ~/eridanus-docker && docker compose restart eridanus
+```
 
-# 实时查看日志
-docker compose logs -f --tail 100 eridanus
+<Callout type="info" title="从 Windows / Linux 迁移配置包到 Docker？">
+同样直接用旧机器 WebUI「导出 ZIP」→ Docker 新容器 WebUI「导入 ZIP」就行！  
+导入后去 WebUI「配置中心 → 基础配置」顺手确认两件事：
+1. 协议端地址里不要留着 `127.0.0.1`，改成 `host.docker.internal`（协议端在宿主机）或协议端容器名；
+2. `redis.redis_ip` 设为 `"redis"`，保存后重启容器即可。
+</Callout>
 
-# 重启主程序（修改 basic_config.yaml 后需要重启）
-docker compose restart eridanus
+---
 
-# 停止并移除容器（不会删除挂载的 ./data 和 ./config）
-docker compose down
+## 5. 想自己改源码打包镜像（可选）
 
-# 清理更新后遗留的旧版悬空镜像
+如果你自己改了源码或二开了插件，可以用仓库根目录的 `dockerfile` 本地构建：
+
+```bash
+# 国内服务器推荐走 GitCode 镜像（海外服务器把地址换成 https://github.com/AOrbitron/Eridanus.git）
+git clone --depth 1 https://gitcode.com/faasf/Eridanus.git
+cd Eridanus
+
+# 方式 A：直接按仓库自带的编排构建并启动
+docker compose -f docker-compose-build.yml up -d --build
+
+# 方式 B：只打包一个自定义镜像
+docker build -f dockerfile -t eridanus:custom .
+```
+
+---
+
+## 6. 日常运维命令速查
+
+全都在 `~/eridanus-docker` 目录下执行，需要哪条直接复制：
+
+```bash
+# 看容器是不是正常跑着
+cd ~/eridanus-docker && docker compose ps
+
+# 实时刷最近 100 行日志（Ctrl+C 退出查看）
+cd ~/eridanus-docker && docker compose logs -f --tail 100 eridanus
+
+# 重启机器人（改完协议端或基础配置后执行）
+cd ~/eridanus-docker && docker compose restart eridanus
+
+# 停止并移除容器（不会删掉宿主机 ./data 和 ./log 目录）
+cd ~/eridanus-docker && docker compose down
+
+# 清理更新后留下的旧镜像释放硬盘空间
 docker image prune -f
 ```
