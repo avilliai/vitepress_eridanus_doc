@@ -31,6 +31,7 @@ description: 在 QQ 及 WebUI 中零阻塞远程调度 Codex CLI / Claude CLI，
 ### 1. 双协议常驻引擎及自愈兜底
 - **Codex CLI**：优先采用官方常驻双向 JSON-RPC 2.0 协议 `codex app-server --stdio`，支持流式输出、中途纠偏（`turn/steer`）、优雅中断（`turn/interrupt`）及双向审批请求。
   - **跨进程写入锁无损接管**：若同一线程正被 Codex Desktop 或其他终端 CLI 占用写入锁（`already has an active writer`），自动调用 `thread/fork` 无损分叉为可写线程，完整保留全部对话记忆。
+  - **外部配置变更自动热重载（适配 CC Switch）**：通过内容哈希实时检测宿主机 `~/.codex/config.toml` 及 `auth.json` 变化；通过 CC Switch 或手动切换模型/提供方后，空闲时自动重启常驻 `codex app-server` 加载新配置并同步复位旧默认模型会话，**无需重启 Eridanus**。
   - **三层容错自愈**：若 `app-server` 异常退出，自动重启重试；持续不可用时无感降级到独立子进程 `codex exec --json -` 保证任务完成。
 - **Claude CLI**：采用 `claude -p --output-format stream-json --verbose`，内置上游 5xx 连续重试熔断机制（`claude_max_api_retries`），避免无限重试假死。
 
@@ -62,7 +63,8 @@ description: 在 QQ 及 WebUI 中零阻塞远程调度 Codex CLI / Claude CLI，
 | `/codex chat` / `/codex exit` | `/codex chat` | 进入或退出连续对话模式（开启后直接发消息即与 CLI 对话，发 `/exit` 退出） |
 | `/codex mode <档位>` | `/codex mode ask` | 切换权限档位：`auto`（全自动） / `ask`（双向审批） / `readonly`（只读分析） |
 | `/codex cd <目录>` | `/codex cd /srv/app` | 切换当前会话工作目录（支持项目外任意路径） |
-| `/codex model [模型名]` | `/codex model default` | 查看当前及可用模型、切换会话模型，或发 `default` 恢复跟随 `~/.codex/config.toml` |
+| `/codex model [模型名]` | `/codex model default` | 查看当前模型（明确区分会话固定覆盖及 CLI 默认）及可用模型列表、切换当前会话模型；发 `default` 恢复跟随 `~/.codex/config.toml`，发 `reload` 热重载外部配置 |
+| `/codex reload` | `/codex reload` | 立即热重载 CLI 外部配置（重启常驻 `codex app-server` 并复位当前会话为跟随 CLI 默认模型，CC Switch 切换后无需重启 Eridanus；支持别名 `refresh`/`重载`/`刷新`/`同步配置`） |
 | `/codex effort [档位]` | `/codex effort high` | 查看或热切换思考深度（Codex：`none`/`minimal`/`low`/`medium`/`high`/`xhigh`；Claude：`low`/`medium`/`high`/`xhigh`/`max`；支持中文如 `低/中/高/超高/关闭`，发 `default` 恢复默认；亦支持别名 `thinking`/`reasoning`/`思考`/`深度`） |
 | `/codex sessions` / `switch` | `/codex switch 2` | 查看历史会话列表并按序号或 ID 切换（Master 可跨 QQ / WebUI 切换任意会话） |
 | `/codex new [目录]` | `/codex new` | 开启全新独立会话（保留旧会话历史） |
@@ -101,9 +103,10 @@ commands:
 
 ## 常见问题
 
-- **怎么修改 Codex 默认模型？**
-  - 全局默认模型位于宿主机的 `~/.codex/config.toml`（Windows 为 `%USERPROFILE%\.codex\config.toml`）中的 `model = "..."`；修改后在已有旧会话发一次 `/codex model default` 或 `/codex new` 即可生效。
-  - 若只想临时给当前会话换模型，直接发 `/codex model <模型名>` 或在 WebUI「CLI 工作台」切换即可。
+- **怎么修改 Codex 默认模型？CC Switch 切换后需要重启 Eridanus 吗？**
+  - 全局默认模型位于宿主机的 `~/.codex/config.toml`（Windows 为 `%USERPROFILE%\.codex\config.toml`）中的 `model = "..."`，支持直接通过 **CC Switch** 切换提供方及模型。
+  - **无需重启 Eridanus**：`cli_bridge` 会自动感知 `config.toml` / `auth.json` 内容变动，空闲时自动重启常驻 `codex app-server` 并让默认会话跟随新模型；若需立即强制同步并解除当前会话此前手动固定的旧模型，直接发一次 `/codex reload`（或 `/codex model default`）即可。
+  - 若只想临时给当前会话指定其他模型，直接发 `/codex model <模型名>` 或在 WebUI「CLI 工作台」切换即可。
 - **怎么调整 Codex / Claude 的思考深度？**
   - **QQ 按会话随时热切换**：发送 `/codex effort <档位>`（如 `none`、`minimal`、`low`、`medium`、`high`、`xhigh`，或中文 `关闭/极低/低/中/高/超高`；Claude 支持 `low/medium/high/xhigh/max`），发送 `default` 恢复跟随 CLI 默认配置；下一轮对话即生效并持久化至会话记录。
   - **WebUI 可视化切换**：在 **WebUI「CLI 工作台」** 顶部工具栏的思考深度下拉框（自动读取当前 Codex 模型声明的支持档位）或「新建会话」弹窗中直接选择。
