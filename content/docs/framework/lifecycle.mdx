@@ -1,5 +1,5 @@
 ---
-title: 插件生命周期、热重载及 plugin_cleanup
+title: 插件生命周期
 description: 深入理解 PluginManager 线程池执行机制、LifecycleMetaEvent 后台任务启动、安全热重载回滚及资源清理钩子
 ---
 
@@ -110,7 +110,7 @@ def main(bot, config):
             _worker_task = asyncio.create_task(_poll_loop(bot, config), name="my-watcher-poll")
 ```
 
-> **提示**：如果后台需求是按时间表或固定周期执行且重启后保留，优先使用框架内置的 [DynamicScheduler 动态定时调度器](/docs/framework/database-scheduler)，无需自行维护后台轮询循环。
+> **提示**：如果后台需求是按时间表或固定周期执行且重启后保留，优先使用公共服务中的 [动态定时调度](/docs/framework/common/scheduler)，无需自行维护后台轮询循环。
 
 ---
 
@@ -155,4 +155,4 @@ def main(bot, config):
 
 ## 下一节
 
-了解插件生命周期后，下一节介绍框架内置的用户权限、SQLite 数据库、统一 Token 账本及定时调度能力：[用户权限、数据库、Token 账本及定时调度](/docs/framework/database-scheduler)。
+了解插件生命周期后，下一节介绍如何将插件能力接入 CoreReply 对话系统：[工具调用及 Skills](/docs/framework/function-calling)。如需持久化数据或定时调度，可查阅公共服务中的 [用户权限及数据库](/docs/framework/common/database) 和 [动态定时调度](/docs/framework/common/scheduler)。

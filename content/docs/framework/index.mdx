@@ -6,7 +6,7 @@ description: 从零开始学写 Eridanus 插件的渐进式路线图，以及面
 本栏目面向准备为 Eridanus 编写或维护插件的开发者，同时作为 **Codex / Claude / Cursor / Antigravity** 等 AI Coding Agent 读取项目约束的参考文档。文档中的目录结构、模块路径及接口签名均对照当前 Eridanus 源码核验，示例代码可直接运行。
 
 <Callout type="info" title="使用 AI Agent 辅助开发">
-如果你通过 `/codex`、`/claude` 或本地 IDE Agent 编写 Eridanus 插件，建议先将 [AI Agent 开发规范及常见错误对照](/docs/framework/agent-guide) 提供给 Agent 参考（或同时查阅本目录的「项目架构」「生命周期」「Function Calling」三篇）。其中整理了 Eridanus 运行时最关键的 12 条约束，可减少反复排查和返工。
+如果你通过 `/codex`、`/claude` 或本地 IDE Agent 编写 Eridanus 插件，建议先将 [Agent 开发规范](/docs/framework/agent-guide) 提供给 Agent 参考（或同时查阅本目录的「项目架构及目录」「插件生命周期」「工具调用及 Skills」三篇）。其中整理了 Eridanus 运行时最关键的 12 条约束，可减少反复排查和返工。
 </Callout>
 
 ---
@@ -25,28 +25,30 @@ description: 从零开始学写 Eridanus 插件的渐进式路线图，以及面
 本栏目按从基础到进阶的顺序编排，建议依次阅读：
 
 ### 第一阶段：基础入门
-1. **[项目架构、目录拓扑及启动链路](/docs/framework/structure)**  
+1. **[项目架构及目录](/docs/framework/structure)**  
    了解 `main.py` 的初始化顺序、`run/` 插件自动发现机制、扫描边界及子模块目录约定。
-2. **[5 分钟写出你的第一个插件](/docs/framework/first-plugin)**  
+2. **[编写第一个插件](/docs/framework/first-plugin)**  
    从 20 行最小示例入手，借助 WebUI Next「功能测试沙箱」完成本地验证，再逐步加入配置热重载、冷却限制、权限校验及清理钩子。
 
 ### 第二阶段：核心机制
-3. **[消息收发、组件及 OneBot / Milky 双协议兼容](/docs/framework/messages-events)**  
-   掌握群聊/私聊/通知事件、`Text/At/Image/Reply/Node` 等消息组件、自消息回环过滤（`is_self_message_event`）、合并转发分片及双协议兼容要点。
-4. **[YAML 配置中心及热重载](/docs/framework/config)**  
+3. **[消息收发及双协议](/docs/framework/messages-events)**  
+   掌握群聊/私聊/通知事件、`Text/At/Image/Reply/Node` 等消息组件、自消息回环过滤（`is_self_message_event`）、合并转发分片及 OneBot v11 / Milky 双协议兼容要点。
+4. **[YAML 配置热重载](/docs/framework/config)**  
    使用 `YAMLManager` 读取及带注释写回 `config.yaml`，使插件配置自动接入 WebUI Next 和 Android 配置中心，同时避免写盘引发重复重载。
-5. **[插件生命周期、热重载及 `plugin_cleanup`](/docs/framework/lifecycle)**  
+5. **[插件生命周期](/docs/framework/lifecycle)**  
    理解 `PluginManager` 在线程池中执行 `main()` 的机制、通过 `LifecycleMetaEvent` 安全启动常驻协程，以及使用 `plugin_cleanup()` 释放后台任务和子进程。
-6. **[用户权限、数据库、Token 账本及定时调度](/docs/framework/database-scheduler)**  
-   复用框架公共层的 `User` 权限体系、`aiosqlite` WAL 持久化规范、统一 `token_usage` 账本及跨时区 `DynamicScheduler` 定时调度器。
 
-### 第三阶段：AI 能力扩展及综合示例
-7. **[Function Calling 工具及 CoreReply Skills](/docs/framework/function-calling)**  
+### 第三阶段：AI 扩展及实战
+6. **[工具调用及 Skills](/docs/framework/function-calling)**  
    将插件函数注册为 CoreReply 可调用工具（`dynamic_imports` + `function_declarations`），或编写按需加载的 `SKILL.md` 技能包。
-8. **[进阶实战：使用内置 ComfyUI 客户端开发生图插件](/docs/framework/comfyui-practice)**  
+7. **[ComfyUI 接入实战](/docs/framework/comfyui-practice)**  
    基于框架内置的 `ComfyUIClient` / `ComfyWorkflow`，实现同时支持 QQ 指令、Function Calling、延迟撤回提示及 NSFW 审核的完整插件。
-
-### 第四阶段：开发规范及公共服务
-9. **[AI Agent 开发规范、调试工作流及常见错误对照](/docs/framework/agent-guide)**  
+8. **[Agent 开发规范](/docs/framework/agent-guide)**  
    汇总安全规范、6 条架构不变量、12 项常见错误对照、本地沙箱验收流程及可供 AI Agent 直接引用的约束模板。
-10. **框架公共服务**：[公共工具库（Util）](/docs/framework/common/utils)、[Redis 缓存管理器](/docs/framework/common/redis-cache)、[声明式画板（manshuo_draw）](/docs/framework/common/draw)。
+
+### 公共服务（`framework_common`）
+- [公共工具库（Util）](/docs/framework/common/utils)
+- [用户权限及数据库](/docs/framework/common/database)（`User.py`、SQLite WAL 建库规范、统一 `token_usage` 账本）
+- [动态定时调度](/docs/framework/common/scheduler)（跨时区 `DynamicScheduler`）
+- [Redis 缓存管理器](/docs/framework/common/redis-cache)
+- [绘图框架（manshuo_draw）](/docs/framework/common/draw)

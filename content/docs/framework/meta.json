@@ -7,7 +7,6 @@
     "messages-events",
     "config",
     "lifecycle",
-    "database-scheduler",
     "function-calling",
     "comfyui-practice",
     "agent-guide",

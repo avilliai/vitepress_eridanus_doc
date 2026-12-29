@@ -1,0 +1,97 @@
+---
+title: 动态定时调度
+description: 使用 framework_common/schedule_service 中的 DynamicScheduler 实现持久化、跨时区定时消息及后台巡检任务
+---
+
+对于需要按时间表或固定周期触发的功能，不建议在插件中自行编写 `while True: await asyncio.sleep(...)`（进程重启会丢失任务，且无法在控制台统一管理）。推荐直接复用框架公共层的 **`DynamicScheduler`**（`framework_common/schedule_service/scheduler_engine.py`）。
+
+## 核心特性
+
+- **SQLite 持久化恢复**：任务保存在 `data/dataBase/dynamic_schedules.db`，进程重启后自动恢复生效中的计划；
+- **跨时区自动换算**：内置 `TimezoneHelper`，支持传入城市名（如 `"上海"`、`"东京"`、`"伦敦"`）或 IANA 时区名（如 `"America/New_York"`）；
+- **7 种循环模式**：`once`（单次）、`daily`（每天）、`weekly`（每周指定星期）、`workday`（工作日）、`weekend`（周末）、`yearly`（每年）、`interval`（固定间隔，如 `"180s"` / `"30m"` / `"2h"`）；
+- **3 种执行动作**：`message`（发送文本或由 Prompt 生成问候）、`tool`（调用已注册异步函数）、`proactive_chat`（触发 CoreReply 主动私聊）；
+- **控制台实时联动**：所有任务同步展示在 WebUI Next 和 Android 的 **定时计划表** 页面，支持分组查看、筛选及取消。
+
+---
+
+## 1. 创建定时消息任务
+
+```python
+from framework_common.schedule_service.scheduler_engine import get_scheduler
+
+async def add_morning_reminder(bot, event, config):
+    scheduler = get_scheduler(bot, config)
+    group_id = getattr(event, "group_id", None)
+
+    task = await scheduler.add_task(
+        creator_id=event.user_id,
+        target_type="group" if group_id else "private",
+        target_id=group_id or event.user_id,
+        task_type="reminder",
+        time_str="08:30",
+        recur_type="workday",          # 仅工作日触发
+        city="上海",                    # 自动解析为 Asia/Shanghai
+        action_type="message",
+        action_payload={"text": "早安，记得喝杯温水。"},
+        description="工作日早安提醒",
+    )
+    await bot.send(event, f"已创建定时提醒（ID: {task.task_id}）")
+```
+
+---
+
+## 2. 注册周期性后台工具任务
+
+如果后台系统巡检任务不希望被用户“取消全部闹钟”指令误删，可将 `task_id` 或 `task_type` 以 **`system_`** 开头（`DynamicScheduler.is_system_task()` 会自动豁免 `system_` 和 `qzone_` 前缀）：
+
+```python
+from developTools.event.events import LifecycleMetaEvent
+from framework_common.schedule_service.scheduler_engine import DynamicScheduler, get_scheduler
+
+async def check_feed_job(bot, event, config):
+    """到点后由 DynamicScheduler 自动调用，参数固定为 (bot, event, config)"""
+    # 在此执行巡检逻辑
+    pass
+
+def main(bot, config):
+    # 1. 注册可调度工具函数
+    DynamicScheduler.register_tool("my_plugin_feed_check", check_feed_job)
+
+    # 2. 协议端就绪后登记固定 ID 的幂等间隔任务（INSERT OR REPLACE 不会重复创建）
+    @bot.on(LifecycleMetaEvent)
+    async def register_system_schedule(event: LifecycleMetaEvent):
+        if getattr(event, "from_secondary", False):
+            return
+        scheduler = get_scheduler(bot, config)
+        master_id = int((config.common_config.basic_config.get("master") or {}).get("id") or 0)
+        await scheduler.add_task(
+            task_id="system_my_plugin_feed_check",   # system_ 前缀受保护，不会被批量取消误删
+            creator_id=master_id,
+            target_type="private",
+            target_id=master_id,
+            task_type="system_monitor",
+            time_str="300s",                         # 每 300 秒执行一次
+            recur_type="interval",
+            action_type="tool",
+            action_payload={"tool_name": "my_plugin_feed_check", "tool_args": {}},
+            description="订阅源巡检 (每 5 分钟)",
+        )
+```
+
+---
+
+## 3. 查询及取消任务
+
+```python
+scheduler = get_scheduler(bot, config)
+
+# 查询指定群当前生效中的所有任务
+tasks = await scheduler.list_active_tasks(target_id=event.group_id, target_type="group")
+
+# 按关键词或 task_id 批量取消（限定在目标会话内）
+cancelled = await scheduler.cancel_tasks("早安", target_id=event.group_id, target_type="group")
+
+# 按 task_id 精确取消单条任务
+ok = await scheduler.remove_task("task_abc123456789")
+```

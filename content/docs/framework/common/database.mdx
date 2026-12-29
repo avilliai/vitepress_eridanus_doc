@@ -1,0 +1,157 @@
+---
+title: 用户权限及数据库
+description: 使用 framework_common/database_util 下的 User 权限档案、SQLite WAL 插件建库规范及统一 token_usage 账本
+---
+
+Eridanus 在 `framework_common/database_util/` 中提供了用户权限档案和 LLM Token 统计两套公共持久层，并约定插件专属 SQLite 库统一存放在 `data/dataBase/` 下。按本页规范接入后，相关数据会自动显示在 WebUI Next 和 Android 客户端中。
+
+---
+
+## 1. 用户档案及权限体系（`User.py`）
+
+框架统一使用 `data/dataBase/user_management.db`（配合可选 Redis db1 60 秒缓存）管理用户档案，核心接口位于 `framework_common/database_util/User.py`：
+
+```python
+from framework_common.database_util.User import (
+    User,
+    get_user,
+    update_user,
+    record_sign_in,
+    get_signed_days,
+    get_users_with_permission_above,
+)
+```
+
+| 函数 | 签名 | 说明 |
+| :--- | :--- | :--- |
+| `get_user` | `await get_user(user_id, nickname="") -> User` | 读取用户对象；不存在时自动创建默认档案并缓存 |
+| `update_user` | `await update_user(user_id, **kwargs)` | 更新指定字段并自动清理 Redis 缓存 |
+| `record_sign_in` | `await record_sign_in(user_id, nickname=..., card=...)` | 记录今日签到并返回结果文案 |
+| `get_signed_days` | `await get_signed_days(user_id) -> list[str]` | 获取签到日期列表（如 `["2026-12-28", "2026-12-29"]`） |
+| `get_users_with_permission_above` | `await get_users_with_permission_above(val) -> list[int]` | 查询权限高于 `val` 的全部 QQ 号 |
+
+### `User` 对象真实字段清单
+
+`User` 对象仅包含以下属性（注意：不存在 `user.coin`、`user.gold` 或 `User.get_user()` 静态方法）：
+
+- `user.user_id`（`int`）：QQ 号
+- `user.nickname`（`str`）：昵称
+- `user.card`（`str`）：群名片
+- `user.sex` / `user.age` / `user.city`：基础资料
+- `user.permission`（`int`）：权限分值
+- `user.intimacy`（`int`）：好感度 / 亲密度
+- `user.signed_days`（`str`）：JSON 字符串格式的签到历史（读取列表请用 `await get_signed_days(user_id)`）
+- `user.registration_date`（`str`）：首次建档日期
+- `user.ai_token_record`（`int`）：旧版兼容 Token 字段（新代码请使用第 3 节的 `token_usage` 账本）
+- `user.user_portrait` / `user.portrait_update_time`：用户画像及更新时间
+
+> `update_user` 允许更新的字段白名单为：`nickname`、`card`、`sex`、`age`、`city`、`permission`、`ai_token_record`、`user_portrait`、`portrait_update_time`。传入未知字段会记录警告并忽略。
+
+### 权限分级及主人校验模板
+
+| 等级分值 | 角色定义 | 典型适用场景 |
+| :--- | :--- | :--- |
+| `0` | 普通用户 | 日常查询、互动对话 |
+| `10` | 关注者 | 轻度资源消耗功能 |
+| `100` | 贡献者 | 绘图、多媒体下载等中高开销功能 |
+| `500` | 信任者 | 高权限调度、群管理辅助 |
+| `1000` | 管理员 | 敏感插件配置、审批类操作 |
+| **Master** | 主人（`basic_config["master"]["id"]`） | 最高权限，系统运维、CLI 终端、全量重载 |
+
+```python
+from framework_common.database_util.User import get_user
+
+async def check_permission(user_id: int, config, required: int = 100, master_only: bool = False) -> bool:
+    master_id = int((config.common_config.basic_config.get("master") or {}).get("id") or 0)
+    if master_id and int(user_id) == master_id:
+        return True
+    if master_only:
+        return False
+
+    user = await get_user(user_id)
+    return bool(user and (user.permission or 0) >= required)
+```
+
+---
+
+## 2. 插件专属 SQLite 数据库规范（`aiosqlite` + WAL）
+
+当插件需要保存独立的业务表（如积分、抽卡历史、订阅列表）时，不要修改现有框架表结构，而是创建专属库 `data/dataBase/<插件名>.db`：
+
+1. **自动接入后台管理**：WebUI Next「数据库管理」和 Android 客户端会自动扫描 `data/dataBase/` 下的 `.db` 文件，支持可视化浏览、筛选及修改；
+2. **开启 WAL + `busy_timeout`**：避免异步并发读写时出现 `database is locked`；
+3. **无损增量迁移**：通过 `PRAGMA table_info(...)` + `ALTER TABLE ADD COLUMN` 自动补齐新增字段，避免升级时破坏已有数据。
+
+```python
+# -*- coding: utf-8 -*-
+import os
+import aiosqlite
+
+DB_PATH = os.path.join("data", "dataBase", "my_plugin.db")
+_initialized = False
+
+EXPECTED_COLUMNS = {
+    "id": "INTEGER PRIMARY KEY AUTOINCREMENT",
+    "user_id": "INTEGER NOT NULL",
+    "score": "INTEGER DEFAULT 0",
+    "remark": "TEXT DEFAULT ''",
+    "updated_at": "REAL DEFAULT 0",
+}
+
+async def ensure_db():
+    global _initialized
+    if _initialized:
+        return
+    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute("PRAGMA journal_mode=WAL;")
+        await db.execute("PRAGMA synchronous=NORMAL;")
+        await db.execute("PRAGMA busy_timeout=5000;")
+
+        col_defs = ", ".join(f"{k} {v}" for k, v in EXPECTED_COLUMNS.items())
+        await db.execute(f"CREATE TABLE IF NOT EXISTS records ({col_defs});")
+
+        # 增量热迁移：自动补齐缺失字段
+        async with db.execute("PRAGMA table_info(records);") as cur:
+            existing = {row[1].lower() for row in await cur.fetchall()}
+        for col_name, col_def in EXPECTED_COLUMNS.items():
+            if col_name.lower() not in existing:
+                alter_def = col_def.replace(" PRIMARY KEY AUTOINCREMENT", "")
+                await db.execute(f"ALTER TABLE records ADD COLUMN {col_name} {alter_def};")
+
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_records_user ON records(user_id);")
+        await db.commit()
+    _initialized = True
+```
+
+---
+
+## 3. 统一 Token 账本（`token_usage.py`）
+
+如果插件自行调用了 OpenAI 兼容或 Gemini 大模型接口，建议接入 `framework_common/database_util/token_usage.py`（持久化到 `data/dataBase/token_usage.db`）：
+
+- **上游精确值优先**：自动兼容 OpenAI `usage` 和 Gemini `usageMetadata`；
+- **本地轻量 BPE 自动兜底**：当上游接口未返回 `usage` 字段时，自动按中英混合、代码、图片瓦片（258 tokens/图）、工具调用 JSON 进行本地估算并标注 `source="estimated"`；
+- **实时联动总览大盘**：入账后自动汇总至 WebUI Next 和 Android 总览页的「累计 Token 消耗」和「24 小时活跃曲线」，内部捕获异常，不会阻断主业务流程。
+
+```python
+from framework_common.database_util.token_usage import (
+    extract_api_usage,
+    resolve_and_record_usage,
+)
+
+# response_json 为上游 LLM 接口返回的 dict
+api_usage = extract_api_usage(response_json)
+
+resolve_and_record_usage(
+    api_usage=api_usage,          # 存在精确值时优先采用，None 时自动走本地估算
+    messages=messages_sent,
+    system_prompt=sys_prompt,
+    output_text=reply_text,
+    module="my_plugin",           # 模块标识，WebUI 支持按模块分类统计
+    provider="openai",
+    model=model_name,
+    user_id=event.user_id,
+    group_id=getattr(event, "group_id", None),
+)
+```
